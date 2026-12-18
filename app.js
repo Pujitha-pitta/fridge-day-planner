@@ -5,6 +5,8 @@ const HOUSEHOLD_AT_KEY = 'fridge-day-planner-household-at-v1';
 const MEMBERS_KEY = 'fridge-day-planner-members-v1';
 const MEMBER_COLORS = { green: 'Green', blue: 'Blue', orange: 'Orange', pink: 'Pink', purple: 'Purple', teal: 'Teal', red: 'Red', gold: 'Gold' };
 const MAX_MEMBERS = 8;
+const RULES_KEY = 'fridge-day-planner-recurring-v1';
+const REPEAT_LABELS = { daily: 'Every day', weekdays: 'Weekdays', weekly: 'Every week' };
 const NIGHT_KEY = 'fridge-day-planner-night-v1';
 const UNITS_KEY = 'fridge-day-planner-units-v1';
 const DEFAULT_HOUSEHOLD = 'Pitta\u2019s Family';
@@ -116,6 +118,80 @@ function savePlans() {
   scheduleSync();
 }
 
+// Repeating plans. A rule makes a plan appear on every matching day. Each day's plan has the
+// id rec-<rule id>-<day>, so every device builds the same plan and phone sync merges them.
+// Like starter plans, these appear without being stored; they are stored once edited.
+const OCCURRENCE_ID = /^rec-(.+)-(\d{4}-\d{2}-\d{2})$/;
+
+function cleanRule(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const title = typeof raw.title === 'string' ? raw.title.trim().slice(0, 80) : '';
+  if (typeof raw.id !== 'string' || !raw.id || !title) return null;
+  if (!TIME_PATTERN.test(raw.time) || !DAY_PATTERN.test(raw.start)) return null;
+  if (!Object.prototype.hasOwnProperty.call(REPEAT_LABELS, raw.repeat)) return null;
+  const rule = {
+    id: raw.id.slice(0, 40),
+    title,
+    time: raw.time,
+    category: Object.prototype.hasOwnProperty.call(CATEGORY_LABELS, raw.category) ? raw.category : 'home',
+    repeat: raw.repeat,
+    start: raw.start,
+    updatedAt: Number.isFinite(raw.updatedAt) && raw.updatedAt > 0 ? Math.floor(raw.updatedAt) : 0
+  };
+  if (typeof raw.end === 'string' && DAY_PATTERN.test(raw.end)) rule.end = raw.end;
+  if (typeof raw.person === 'string' && raw.person) rule.person = raw.person.slice(0, 40);
+  if (raw.deleted === true) rule.deleted = true;
+  return rule;
+}
+
+function cleanRules(list) {
+  return Array.isArray(list) ? list.map(cleanRule).filter(Boolean).slice(0, 200) : [];
+}
+
+function loadRules() {
+  try {
+    return cleanRules(JSON.parse(localStorage.getItem(RULES_KEY)));
+  } catch {
+    return [];
+  }
+}
+let rules = loadRules();
+
+function persistRules() {
+  try {
+    localStorage.setItem(RULES_KEY, JSON.stringify(rules));
+  } catch {
+    announce('Repeating plans could not be saved on this screen.');
+  }
+}
+
+function keyToDate(key) {
+  const [year, month, day] = key.split('-').map(Number);
+  return new Date(year, month - 1, day);
+}
+
+function ruleMatches(rule, key) {
+  if (rule.deleted || key < rule.start || (rule.end && key > rule.end)) return false;
+  const weekday = keyToDate(key).getDay();
+  if (rule.repeat === 'daily') return true;
+  if (rule.repeat === 'weekdays') return weekday >= 1 && weekday <= 5;
+  return weekday === keyToDate(rule.start).getDay();
+}
+
+function occurrencesFor(key) {
+  return rules.filter(rule => ruleMatches(rule, key)).map(rule => {
+    const plan = { id: `rec-${rule.id}-${key}`, time: rule.time, title: rule.title, category: rule.category, done: false, updatedAt: 0 };
+    if (rule.person) plan.person = rule.person;
+    return plan;
+  });
+}
+
+// The day's repeating plans that have not been stored yet (so not edited or removed).
+function pendingOccurrences(key, stored) {
+  const known = new Set(stored.map(plan => plan.id));
+  return occurrencesFor(key).filter(plan => !known.has(plan.id));
+}
+
 // Reading never writes: starter plans are only stored once someone changes the day.
 function plansFor(key) {
   if (Array.isArray(plansByDay[key])) return plansByDay[key];
@@ -124,7 +200,8 @@ function plansFor(key) {
 
 // The plans people see: removed plans (tombstones) are hidden.
 function visiblePlans(key) {
-  return plansFor(key).filter(plan => !plan.deleted).map(plan => ({ ...plan }));
+  const stored = plansFor(key);
+  return [...stored.filter(plan => !plan.deleted), ...pendingOccurrences(key, stored)].map(plan => ({ ...plan }));
 }
 
 function currentPlans() {
@@ -135,6 +212,7 @@ function currentPlans() {
 // plans that disappeared become tombstones, so phone sync can tell what happened.
 function commitDay(key, nextVisible) {
   const stored = plansFor(key);
+  const pending = new Map(pendingOccurrences(key, stored).map(plan => [plan.id, plan]));
   const previousById = new Map(stored.map(plan => [plan.id, plan]));
   const now = Date.now();
   const nextIds = new Set();
@@ -142,15 +220,22 @@ function commitDay(key, nextVisible) {
   for (const plan of nextVisible) {
     nextIds.add(plan.id);
     const previous = previousById.get(plan.id);
-    const unchanged = previous && !previous.deleted && previous.time === plan.time && previous.title === plan.title
-      && previous.category === plan.category && previous.done === plan.done && (previous.person || '') === (plan.person || '');
+    const base = previous || pending.get(plan.id);
+    const unchanged = base && !base.deleted && base.time === plan.time && base.title === plan.title
+      && base.category === plan.category && base.done === plan.done && (base.person || '') === (plan.person || '');
     const changed = { id: plan.id, time: plan.time, title: plan.title, category: plan.category, done: plan.done, updatedAt: now };
     if (plan.person) changed.person = plan.person;
-    result.push(unchanged ? previous : changed);
+    // An untouched repeating plan stays unstored; one that was changed is stored from now on.
+    if (!unchanged) result.push(changed);
+    else if (previous) result.push(previous);
   }
   for (const previous of stored) {
     if (nextIds.has(previous.id)) continue;
     result.push(previous.deleted ? previous : { ...previous, deleted: true, updatedAt: now });
+  }
+  // A repeating plan that was removed needs a tombstone, or it would come back.
+  for (const [id, occurrence] of pending) {
+    if (!nextIds.has(id)) result.push({ ...occurrence, deleted: true, updatedAt: now });
   }
   plansByDay[key] = result;
 }
@@ -245,6 +330,17 @@ function render() {
     tag.className = 'plan-tag';
     tag.textContent = CATEGORY_LABELS[plan.category] || 'Home';
     main.append(dot, title, tag);
+    const occurrence = OCCURRENCE_ID.exec(plan.id);
+    const repeatRule = occurrence && rules.find(rule => rule.id === occurrence[1]);
+    if (repeatRule) {
+      const repeat = document.createElement('span');
+      repeat.className = 'plan-repeat';
+      const glyph = document.createElement('span');
+      glyph.setAttribute('aria-hidden', 'true');
+      glyph.textContent = '↻ ';
+      repeat.append(glyph, REPEAT_LABELS[repeatRule.repeat]);
+      main.append(repeat);
+    }
     const person = memberById(plan.person);
     if (person) {
       row.classList.add('has-person', `person-${person.color}`);
@@ -273,6 +369,7 @@ function render() {
       document.querySelector('#edit-time').value = plan.time;
       document.querySelector('#edit-category').value = plan.category;
       document.querySelector('#edit-person').value = chosenPerson(plan.person);
+      document.querySelector('#edit-repeat-note').hidden = !OCCURRENCE_ID.test(plan.id);
       openDialog(document.querySelector('#edit-dialog'));
       document.querySelector('#edit-title').focus();
     });
@@ -336,7 +433,18 @@ form.addEventListener('submit', event => {
   if (!title || !TIME_PATTERN.test(time)) return;
   const category = String(data.get('category'));
   const person = chosenPerson(String(data.get('person') || ''));
-  changePlans(plans => [...plans, { id: makeId(), time, title, category, done: false, ...(person ? { person } : {}) }], { announce: `Added: ${title}` });
+  const repeat = String(data.get('repeat') || '');
+  if (Object.prototype.hasOwnProperty.call(REPEAT_LABELS, repeat)) {
+    // A repeating plan is a rule starting on the day being viewed, not a stored plan.
+    const rule = cleanRule({ id: makeId(), title, time, category, repeat, start: dayKey(selectedDay), updatedAt: Date.now(), ...(person ? { person } : {}) });
+    rules = [...rules, rule];
+    persistRules();
+    scheduleSync();
+    render();
+    announce(`Added repeating plan: ${title}`);
+  } else {
+    changePlans(plans => [...plans, { id: makeId(), time, title, category, done: false, ...(person ? { person } : {}) }], { announce: `Added: ${title}` });
+  }
   form.reset();
   document.querySelector('#task-time').value = '09:00';
   document.querySelector('#task-title').focus();
@@ -586,13 +694,83 @@ document.querySelector('#family-form').addEventListener('submit', event => {
 });
 refreshPersonControls();
 
+// Repeating plans: list the rules and let people stop them.
+const repeatsDialog = document.querySelector('#repeats-dialog');
+const repeatRows = document.querySelector('#repeat-rows');
+
+function describeRule(rule) {
+  const dayName = new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(keyToDate(rule.start));
+  const how = rule.repeat === 'weekly' ? `Every ${dayName}` : REPEAT_LABELS[rule.repeat];
+  return `${how} at ${formatTime(rule.time)}`;
+}
+
+function renderRepeats() {
+  repeatRows.replaceChildren();
+  const active = rules.filter(rule => !rule.deleted && !(rule.end && rule.end < lastToday));
+  if (!active.length) {
+    const none = document.createElement('p');
+    none.className = 'privacy-note';
+    none.textContent = 'No repeating plans yet. Choose how often a plan repeats when you add it.';
+    repeatRows.append(none);
+    return;
+  }
+  for (const rule of active) {
+    const row = document.createElement('div');
+    row.className = 'repeat-row';
+    const title = document.createElement('strong');
+    title.textContent = rule.title;
+    const detail = document.createElement('span');
+    detail.className = 'privacy-note';
+    detail.textContent = describeRule(rule);
+    const stop = document.createElement('button');
+    stop.type = 'button';
+    stop.className = 'today-button';
+    stop.textContent = 'Stop repeating';
+    stop.setAttribute('aria-label', `Stop repeating: ${rule.title}`);
+    stop.addEventListener('click', () => {
+      stopRule(rule.id);
+      renderRepeats();
+    });
+    row.append(title, detail, stop);
+    repeatRows.append(row);
+  }
+}
+
+// Stops the plan from today on. Earlier days keep it, so past days still look the same.
+function stopRule(id) {
+  const rule = rules.find(item => item.id === id);
+  if (!rule) return;
+  const now = Date.now();
+  const yesterday = keyToDate(lastToday);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const end = dayKey(yesterday);
+  const next = end < rule.start ? { ...rule, deleted: true, updatedAt: now } : { ...rule, end, updatedAt: now };
+  rules = rules.map(item => item.id === id ? next : item);
+  // Days from today on that already stored this plan (it was edited) lose it too.
+  for (const key of Object.keys(plansByDay)) {
+    if (key < lastToday) continue;
+    plansByDay[key] = plansByDay[key].map(plan => plan.id.startsWith(`rec-${id}-`) && !plan.deleted ? { ...plan, deleted: true, updatedAt: now } : plan);
+  }
+  persistRules();
+  persistPlans();
+  scheduleSync();
+  render();
+  announce('Repeating plan stopped');
+}
+
+document.querySelector('#manage-repeats').addEventListener('click', () => {
+  renderRepeats();
+  openDialog(repeatsDialog);
+});
+document.querySelector('#close-repeats').addEventListener('click', () => closeDialog(repeatsDialog));
+
 // Export and import plans as a JSON file (a backup, or a way to move plans between screens)
 document.querySelector('#export-plans').addEventListener('click', () => {
   const exportedPlans = {};
   for (const key of Object.keys(plansByDay)) {
     exportedPlans[key] = visiblePlans(key).map(plan => ({ id: plan.id, time: plan.time, title: plan.title, category: plan.category, done: plan.done, ...(plan.person ? { person: plan.person } : {}) }));
   }
-  const payload = { app: 'fridge-day-planner', version: 1, exportedOn: lastToday, household: householdName.textContent, members: members.list, plans: exportedPlans };
+  const payload = { app: 'fridge-day-planner', version: 1, exportedOn: lastToday, household: householdName.textContent, members: members.list, recurring: rules.filter(rule => !rule.deleted).map(({ updatedAt, deleted, ...rule }) => rule), plans: exportedPlans };
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
   link.download = `fridge-plans-${lastToday}.json`;
@@ -627,18 +805,31 @@ importFile.addEventListener('change', () => {
     for (const key of Object.keys(imported)) previousVisible[key] = visiblePlans(key);
     const previousName = householdName.textContent;
     const previousMembers = members.list;
+    const previousRules = rules;
     // Imported days replace the same days here; the replaced plans become tombstones
     // so phone sync removes them from the other devices as well.
     for (const key of Object.keys(imported)) commitDay(key, imported[key].filter(plan => !plan.deleted));
     if (typeof payload.household === 'string' && payload.household.trim()) setHousehold(payload.household);
     const importedMembers = cleanMembers({ list: payload.members, updatedAt: Date.now() });
     if (importedMembers && importedMembers.list.length) setMembers(importedMembers.list);
+    const knownRules = new Set(rules.map(rule => rule.id));
+    const newRules = cleanRules(payload.recurring).filter(rule => !knownRules.has(rule.id)).map(rule => ({ ...rule, updatedAt: Date.now() }));
+    if (newRules.length) {
+      rules = [...rules, ...newRules];
+      persistRules();
+    }
     savePlans();
     scheduleSync();
     render();
     showToast(`Imported ${days} ${days === 1 ? 'day' : 'days'} of plans`, () => {
       for (const key of Object.keys(previousVisible)) commitDay(key, previousVisible[key]);
       setHousehold(previousName);
+      if (rules !== previousRules) {
+        // Rules added by the import are removed again, with a tombstone so phones drop them too.
+        const keep = new Set(previousRules.map(rule => rule.id));
+        rules = rules.map(rule => keep.has(rule.id) ? rule : { ...rule, deleted: true, updatedAt: Date.now() });
+        persistRules();
+      }
       if (JSON.stringify(previousMembers) !== JSON.stringify(members.list)) setMembers(previousMembers);
       savePlans();
       render();
@@ -1040,16 +1231,18 @@ function localDoc() {
   return {
     plans: plansByDay,
     household: householdUpdatedAt > 0 ? { name: householdName.textContent, updatedAt: householdUpdatedAt } : null,
-    members: members.updatedAt > 0 ? members : null
+    members: members.updatedAt > 0 ? members : null,
+    recurring: rules
   };
 }
 
 // Whatever comes back from the server is treated as untrusted and cleaned first.
 function remoteDoc(data) {
-  const doc = { plans: {}, household: null, members: null };
+  const doc = { plans: {}, household: null, members: null, recurring: [] };
   if (data && typeof data === 'object') {
     doc.plans = sanitizePlans(data.plans);
     doc.members = cleanMembers(data.members);
+    doc.recurring = cleanRules(data.recurring);
     const household = data.household;
     if (household && typeof household.name === 'string' && household.name.trim() && Number.isFinite(household.updatedAt)) {
       doc.household = { name: household.name.trim().slice(0, 40), updatedAt: household.updatedAt };
@@ -1076,6 +1269,11 @@ function applyMerged(merged) {
   }
   if (merged.household && merged.household.updatedAt > householdUpdatedAt) {
     setHousehold(merged.household.name, merged.household.updatedAt);
+    changed = true;
+  }
+  if (FridgeSync.canonical({ plans: {}, recurring: merged.recurring }) !== FridgeSync.canonical({ plans: {}, recurring: rules })) {
+    rules = cleanRules(merged.recurring);
+    persistRules();
     changed = true;
   }
   if (merged.members && merged.members.updatedAt > members.updatedAt) {

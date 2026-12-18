@@ -138,3 +138,8 @@ body.night .board{filter:brightness(.5) saturate(.75)}
 .family-rows { display: grid; gap: 10px; margin: 12px 0; }
 .family-row { display: grid; grid-template-columns: auto 1fr auto auto; gap: 8px; align-items: center; }
 .swatch { width: 20px; height: 20px; border-radius: 50%; background: var(--person); }
+
+/* Repeating plans */
+.plan-repeat { color: #496c4e; font: 600 12px "DM Sans", sans-serif; white-space: nowrap; }
+.repeat-rows { margin: 12px 0; }
+.repeat-row { display: grid; gap: 6px; justify-items: start; padding: 12px 0; border-bottom: 1px solid rgba(0, 0, 0, 0.08); }

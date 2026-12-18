@@ -101,3 +101,30 @@ test('documents from before family members existed still merge and compare', () 
   assert.notEqual(sync.canonical(oldDoc), sync.canonical(withMembers));
   assert.deepEqual(sync.toWire(withMembers).members.list[0], { id: 'm1', name: 'Ann', color: 'green' });
 });
+
+const rule = (id, updatedAt, extra = {}) => ({ id, title: `rule ${id}`, time: '08:00', category: 'home', repeat: 'daily', start: '2030-01-01', updatedAt, ...extra });
+
+test('repeat rules added on different devices are both kept', () => {
+  const merged = sync.mergeRules([rule('a', 100)], [rule('b', 200)]);
+  assert.deepEqual(merged.map(r => r.id), ['a', 'b']);
+});
+
+test('the newest change to a repeat rule wins in either order, including stopping it', () => {
+  const stopped = rule('a', 300, { end: '2030-02-01' });
+  const edited = rule('a', 200, { title: 'edited' });
+  assert.equal(sync.mergeRules([edited], [stopped])[0].end, '2030-02-01');
+  assert.equal(sync.mergeRules([stopped], [edited])[0].end, '2030-02-01');
+  const removed = rule('a', 400, { deleted: true });
+  assert.equal(sync.mergeRules([stopped], [removed])[0].deleted, true);
+  assert.equal(sync.mergeRules([removed], [stopped])[0].deleted, true);
+});
+
+test('merging documents merges their repeat rules, and old documents without any still work', () => {
+  const a = { plans: {}, household: null, members: null, recurring: [rule('a', 100)] };
+  const b = { plans: {}, household: null, members: null };
+  const merged = sync.mergeDocs(a, b, NOW);
+  assert.equal(merged.recurring.length, 1);
+  assert.equal(sync.canonical(b), sync.canonical({ ...b, recurring: [] }));
+  assert.notEqual(sync.canonical(a), sync.canonical(b));
+  assert.equal(sync.toWire(a).recurring[0].repeat, 'daily');
+});

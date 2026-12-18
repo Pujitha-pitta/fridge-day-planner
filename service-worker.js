@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fridge-day-planner-v12';
+const CACHE_NAME = 'fridge-day-planner-v13';
 const APP_SHELL = ['./', './index.html', './styles.css', './app.js', './sync-config.js', './sync-core.js', './qr.js', './manifest.webmanifest', './fridge-icon.svg', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', event => {

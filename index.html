@@ -87,6 +87,10 @@
       </select>
       <label class="sr-only" for="task-person">Who is it for</label>
       <select id="task-person" name="person" aria-label="Who the plan is for" hidden></select>
+      <label class="sr-only" for="task-repeat">Repeat</label>
+      <select id="task-repeat" name="repeat" aria-label="How often this plan repeats">
+        <option value="">Doesn’t repeat</option><option value="daily">Every day</option><option value="weekdays">Weekdays</option><option value="weekly">Every week</option>
+      </select>
       <button class="add-button" type="submit"><span aria-hidden="true">＋</span> Add plan</button>
     </form>
 
@@ -101,6 +105,7 @@
           <div><label for="edit-category">Category</label><select id="edit-category" name="category"><option value="home">Home</option><option value="work">Work</option><option value="food">Food</option><option value="fun">Fun</option></select></div>
           <div id="edit-person-field" hidden><label for="edit-person">For</label><select id="edit-person" name="person"></select></div>
         </div>
+        <p id="edit-repeat-note" class="privacy-note" hidden>This plan repeats. Changes here apply to this day only; use “Repeating plans” to stop it.</p>
         <div class="edit-actions"><button id="cancel-edit" class="today-button" type="button">Cancel</button><button class="add-button" type="submit">Save changes</button></div>
       </form>
     </dialog>
@@ -124,6 +129,15 @@
         <input id="household-input" name="household" maxlength="40" placeholder="Pitta’s Family" required>
         <div class="edit-actions"><button id="cancel-household" class="today-button" type="button">Cancel</button><button class="add-button" type="submit">Save</button></div>
       </form>
+    </dialog>
+
+    <dialog id="repeats-dialog" class="edit-dialog" aria-labelledby="repeats-dialog-title">
+      <div class="edit-form">
+        <h2 id="repeats-dialog-title">Repeating plans</h2>
+        <p class="privacy-note">Stopping a plan removes it from today on. Earlier days keep it.</p>
+        <div id="repeat-rows" class="repeat-rows"></div>
+        <div class="edit-actions"><button id="close-repeats" class="today-button" type="button">Close</button></div>
+      </div>
     </dialog>
 
     <dialog id="family-dialog" class="edit-dialog" aria-labelledby="family-dialog-title">
@@ -163,6 +177,7 @@
         <button id="export-plans" class="text-button" type="button">Export plans</button>
         <button id="import-plans" class="text-button" type="button">Import plans</button>
         <button id="clear-done" class="text-button" type="button">Clear completed</button>
+        <button id="manage-repeats" class="text-button" type="button">Repeating plans</button>
       </span>
     </footer>
     <input id="import-file" type="file" accept="application/json,.json" hidden>
