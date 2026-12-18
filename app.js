@@ -1,6 +1,8 @@
 const STORAGE_KEY = 'dayboard-plans-v1';
 const WEATHER_KEY = 'fridge-day-planner-weather-v1';
 const HOUSEHOLD_KEY = 'fridge-day-planner-household-v1';
+const NIGHT_KEY = 'fridge-day-planner-night-v1';
+const UNITS_KEY = 'fridge-day-planner-units-v1';
 const DEFAULT_HOUSEHOLD = 'Pitta\u2019s Family';
 const CATEGORY_LABELS = { home: 'Home', work: 'Work', food: 'Food', fun: 'Fun' };
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -68,18 +70,22 @@ function cleanPlan(plan) {
   };
 }
 
-function loadPlans() {
+function sanitizePlans(saved) {
   const result = {};
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return result;
-    for (const [key, plans] of Object.entries(saved)) {
-      if (DAY_PATTERN.test(key) && Array.isArray(plans)) result[key] = plans.map(cleanPlan).filter(Boolean);
-    }
-  } catch {
-    // Unreadable or unavailable storage: start with an empty board.
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return result;
+  for (const [key, plans] of Object.entries(saved)) {
+    if (DAY_PATTERN.test(key) && Array.isArray(plans)) result[key] = plans.map(cleanPlan).filter(Boolean);
   }
   return result;
+}
+
+function loadPlans() {
+  try {
+    return sanitizePlans(JSON.parse(localStorage.getItem(STORAGE_KEY)));
+  } catch {
+    // Unreadable or unavailable storage: start with an empty board.
+    return {};
+  }
 }
 
 function savePlans() {
@@ -102,12 +108,57 @@ function currentPlans() {
   return plansFor(dayKey(selectedDay));
 }
 
-function changePlans(change) {
+// options.announce: text for screen readers. options.undo: toast text; shows an Undo button.
+function changePlans(change, options = {}) {
   const key = dayKey(selectedDay);
+  const before = plansFor(key).map(plan => ({ ...plan }));
   plansByDay[key] = change(plansFor(key).map(plan => ({ ...plan })));
   savePlans();
   render();
+  if (options.announce) announce(options.announce);
+  if (options.undo) {
+    showToast(options.undo, () => {
+      plansByDay[key] = before;
+      savePlans();
+      render();
+    });
+  }
 }
+
+function announce(message) {
+  appStatus.textContent = '';
+  setTimeout(() => { appStatus.textContent = message; }, 50);
+}
+
+const toast = document.querySelector('#toast');
+const toastText = document.querySelector('#toast-text');
+const toastUndo = document.querySelector('#toast-undo');
+let toastTimer = null;
+let toastAction = null;
+
+function hideToast() {
+  clearTimeout(toastTimer);
+  toastAction = null;
+  toast.hidden = true;
+}
+
+function showToast(text, undo) {
+  toastText.textContent = text;
+  toastAction = undo || null;
+  toastUndo.hidden = !undo;
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, 8000);
+}
+
+toastUndo.addEventListener('click', () => {
+  const action = toastAction;
+  hideToast();
+  if (action) {
+    action();
+    announce('Undone');
+  }
+});
 
 function formatTime(value) {
   const [hours, minutes] = value.split(':').map(Number);
@@ -126,6 +177,8 @@ function render() {
   for (const plan of plans) {
     const row = document.createElement('article');
     row.className = `plan${plan.done ? ' done' : ''}`;
+    row.dataset.time = plan.time;
+    row.dataset.done = String(plan.done);
     const time = document.createElement('time');
     time.className = 'plan-time';
     time.dateTime = plan.time;
@@ -176,6 +229,7 @@ function render() {
     schedule.append(row);
   }
 
+  markTimeline();
   const completed = plans.filter(plan => plan.done).length;
   const count = plans.length;
   document.querySelector('#task-count').textContent = `${count} ${count === 1 ? 'plan' : 'plans'}`;
@@ -184,11 +238,32 @@ function render() {
 }
 
 function updatePlan(id, changes) {
-  changePlans(plans => plans.map(plan => plan.id === id ? { ...plan, ...changes } : plan));
+  const announcement = changes.done === true ? 'Marked done' : changes.done === false ? 'Marked not done' : '';
+  changePlans(plans => plans.map(plan => plan.id === id ? { ...plan, ...changes } : plan), { announce: announcement });
 }
 
 function removePlan(id) {
-  changePlans(plans => plans.filter(plan => plan.id !== id));
+  changePlans(plans => plans.filter(plan => plan.id !== id), { undo: 'Plan removed', announce: 'Plan removed' });
+}
+
+// Mark what is happening now, what is next and what was missed. Only touches
+// classes, so it is cheap to run every minute and never re-announces the list.
+function markTimeline() {
+  const viewingToday = dayKey(selectedDay) === lastToday;
+  const nowMinutes = viewingToday ? minutesNow() : null;
+  let nextFound = false;
+  for (const row of schedule.children) {
+    row.classList.remove('now', 'next', 'overdue');
+    if (nowMinutes === null || row.dataset.done === 'true') continue;
+    const [hours, minutes] = row.dataset.time.split(':').map(Number);
+    const planMinutes = hours * 60 + minutes;
+    if (planMinutes <= nowMinutes && nowMinutes - planMinutes < 60) row.classList.add('now');
+    else if (planMinutes < nowMinutes) row.classList.add('overdue');
+    else if (!nextFound) {
+      row.classList.add('next');
+      nextFound = true;
+    }
+  }
 }
 
 document.querySelector('#previous-day').addEventListener('click', () => { selectedDay.setDate(selectedDay.getDate() - 1); render(); });
@@ -202,14 +277,18 @@ form.addEventListener('submit', event => {
   const time = String(data.get('time'));
   if (!title || !TIME_PATTERN.test(time)) return;
   const category = String(data.get('category'));
-  changePlans(plans => [...plans, { id: makeId(), time, title, category, done: false }]);
+  changePlans(plans => [...plans, { id: makeId(), time, title, category, done: false }], { announce: `Added: ${title}` });
   form.reset();
   document.querySelector('#task-time').value = '09:00';
   document.querySelector('#task-title').focus();
 });
 
 document.querySelector('#clear-done').addEventListener('click', () => {
-  changePlans(plans => plans.filter(plan => !plan.done));
+  if (!currentPlans().some(plan => plan.done)) {
+    announce('No completed plans to clear');
+    return;
+  }
+  changePlans(plans => plans.filter(plan => !plan.done), { undo: 'Completed plans cleared', announce: 'Completed plans cleared' });
 });
 
 document.querySelector('#edit-form').addEventListener('submit', event => {
@@ -221,7 +300,7 @@ document.querySelector('#edit-form').addEventListener('submit', event => {
   if (!title || !TIME_PATTERN.test(time)) return;
   const category = String(data.get('category'));
   closeDialog(document.querySelector('#edit-dialog'));
-  changePlans(plans => plans.map(plan => plan.id === id ? { ...plan, title, time, category } : plan));
+  changePlans(plans => plans.map(plan => plan.id === id ? { ...plan, title, time, category } : plan), { announce: 'Plan updated' });
 });
 
 document.querySelector('#cancel-edit').addEventListener('click', () => {
@@ -251,16 +330,150 @@ document.querySelector('#edit-household').addEventListener('click', () => {
 document.querySelector('#cancel-household').addEventListener('click', () => closeDialog(householdDialog));
 document.querySelector('#household-form').addEventListener('submit', event => {
   event.preventDefault();
-  const name = householdInput.value.trim().slice(0, 40) || DEFAULT_HOUSEHOLD;
+  setHousehold(householdInput.value);
+  closeDialog(householdDialog);
+});
+
+function setHousehold(value) {
+  const name = String(value).trim().slice(0, 40) || DEFAULT_HOUSEHOLD;
   householdName.textContent = name;
   try {
     if (name === DEFAULT_HOUSEHOLD) localStorage.removeItem(HOUSEHOLD_KEY);
     else localStorage.setItem(HOUSEHOLD_KEY, name);
   } catch {
-    appStatus.textContent = 'The greeting could not be saved on this screen.';
+    announce('The greeting could not be saved on this screen.');
   }
-  closeDialog(householdDialog);
+}
+
+function readSetting(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+function writeSetting(key, value) {
+  try { localStorage.setItem(key, value); } catch { /* storage unavailable */ }
+}
+
+// Current time of day in the clock's time zone, as minutes since midnight.
+function minutesNow() {
+  const now = new Date();
+  const zone = weatherPlace && weatherPlace.timezone;
+  if (zone) {
+    try {
+      const parts = {};
+      for (const part of new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(now)) parts[part.type] = part.value;
+      return (Number(parts.hour) % 24) * 60 + Number(parts.minute);
+    } catch {
+      if (Number.isFinite(weatherPlace.utcOffsetSeconds)) {
+        const shifted = new Date(now.getTime() + weatherPlace.utcOffsetSeconds * 1000);
+        return shifted.getUTCHours() * 60 + shifted.getUTCMinutes();
+      }
+    }
+  }
+  return now.getHours() * 60 + now.getMinutes();
+}
+
+// Export and import plans as a JSON file (a backup, or a way to move plans between screens)
+document.querySelector('#export-plans').addEventListener('click', () => {
+  const payload = { app: 'fridge-day-planner', version: 1, exportedOn: lastToday, household: householdName.textContent, plans: plansByDay };
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
+  link.download = `fridge-plans-${lastToday}.json`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  announce('Plans exported');
 });
+
+const importFile = document.querySelector('#import-file');
+document.querySelector('#import-plans').addEventListener('click', () => importFile.click());
+importFile.addEventListener('change', () => {
+  const file = importFile.files && importFile.files[0];
+  importFile.value = '';
+  if (!file) return;
+  if (file.size > 2000000) {
+    showToast('That file is too large to be a plan export.', null);
+    return;
+  }
+  const reader = new FileReader();
+  reader.addEventListener('load', () => {
+    let payload;
+    try { payload = JSON.parse(String(reader.result)); } catch { payload = null; }
+    if (!payload || payload.app !== 'fridge-day-planner' || !payload.plans || typeof payload.plans !== 'object') {
+      showToast('That file is not a Fridge Day Planner export.', null);
+      return;
+    }
+    const imported = sanitizePlans(payload.plans);
+    const days = Object.keys(imported).length;
+    const previousPlans = plansByDay;
+    const previousName = householdName.textContent;
+    plansByDay = { ...plansByDay, ...imported };
+    if (typeof payload.household === 'string' && payload.household.trim()) setHousehold(payload.household);
+    savePlans();
+    render();
+    showToast(`Imported ${days} ${days === 1 ? 'day' : 'days'} of plans`, () => {
+      plansByDay = previousPlans;
+      setHousehold(previousName);
+      savePlans();
+      render();
+    });
+  });
+  reader.addEventListener('error', () => showToast('That file could not be read.', null));
+  reader.readAsText(file);
+});
+
+// Night dimming: soften the screen between 10 pm and 6 am (in the clock's time zone)
+const nightButton = document.querySelector('#night-button');
+let nightMode = readSetting(NIGHT_KEY) !== 'off';
+
+function syncNightButton() {
+  nightButton.setAttribute('aria-pressed', String(nightMode));
+  nightButton.textContent = `Dim at night: ${nightMode ? 'on' : 'off'}`;
+}
+
+function applyNight() {
+  const hour = Math.floor(minutesNow() / 60);
+  document.body.classList.toggle('night', nightMode && (hour >= 22 || hour < 6));
+}
+
+nightButton.addEventListener('click', () => {
+  nightMode = !nightMode;
+  writeSetting(NIGHT_KEY, nightMode ? 'on' : 'off');
+  syncNightButton();
+  applyNight();
+});
+syncNightButton();
+
+// Temperature units
+const unitButton = document.querySelector('#unit-button');
+let useFahrenheit = readSetting(UNITS_KEY) === 'f';
+let lastWeather = null;
+
+function formatTemperature(celsius) {
+  return Math.round(useFahrenheit ? celsius * 9 / 5 + 32 : celsius);
+}
+
+function renderWeatherValues() {
+  unitButton.textContent = useFahrenheit ? '°F' : '°C';
+  const temperature = document.querySelector('#weather-temperature');
+  const range = document.querySelector('#weather-range');
+  if (!lastWeather) {
+    temperature.textContent = '--°';
+    range.textContent = '';
+    return;
+  }
+  temperature.textContent = `${formatTemperature(lastWeather.temperature)}°${useFahrenheit ? 'F' : 'C'}`;
+  range.textContent = Number.isFinite(lastWeather.high) && Number.isFinite(lastWeather.low)
+    ? `High ${formatTemperature(lastWeather.high)}° · Low ${formatTemperature(lastWeather.low)}°`
+    : '';
+}
+
+unitButton.addEventListener('click', () => {
+  useFahrenheit = !useFahrenheit;
+  writeSetting(UNITS_KEY, useFahrenheit ? 'f' : 'c');
+  renderWeatherValues();
+});
+renderWeatherValues();
 
 // Fridge-side display controls
 const fullscreenButton = document.querySelector('#fullscreen-button');
@@ -396,6 +609,8 @@ let clockTimer = null;
 function tickClock() {
   renderClock();
   syncToday();
+  markTimeline();
+  applyNight();
   clearTimeout(clockTimer);
   // Fire just after each minute starts so the displayed time is never stale.
   clockTimer = setTimeout(tickClock, 60000 - (Date.now() % 60000) + 50);
@@ -425,6 +640,8 @@ function weatherForCode(code) {
 
 function showWeatherPlace(place) {
   weatherPlace = place;
+  lastWeather = null;
+  renderWeatherValues();
   document.querySelector('#weather-location').textContent = place ? [place.name, place.admin1, place.country].filter(Boolean).join(', ') : '';
   renderClock();
   syncToday();
@@ -440,6 +657,8 @@ async function updateWeather() {
       latitude: place.latitude,
       longitude: place.longitude,
       current: 'temperature_2m,weather_code',
+      daily: 'temperature_2m_max,temperature_2m_min',
+      forecast_days: '1',
       temperature_unit: 'celsius',
       timezone: 'auto'
     });
@@ -459,13 +678,16 @@ async function updateWeather() {
     }
     const [icon, label] = weatherForCode(current.weather_code);
     document.querySelector('#weather-icon').textContent = icon;
-    document.querySelector('#weather-temperature').textContent = `${Math.round(current.temperature_2m)}°C`;
+    const daily = payload.daily || {};
+    lastWeather = { temperature: current.temperature_2m, high: daily.temperature_2m_max && daily.temperature_2m_max[0], low: daily.temperature_2m_min && daily.temperature_2m_min[0] };
+    renderWeatherValues();
     description.textContent = label;
   } catch {
     if (place !== weatherPlace) return;
     // Don't leave an old temperature sitting next to an error message.
     document.querySelector('#weather-icon').textContent = '–';
-    document.querySelector('#weather-temperature').textContent = '--°';
+    lastWeather = null;
+    renderWeatherValues();
     description.textContent = 'Weather unavailable. Your schedule still works.';
   }
 }

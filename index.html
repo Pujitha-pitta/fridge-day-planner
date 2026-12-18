@@ -21,6 +21,7 @@
         <span class="privacy"><span aria-hidden="true">●</span> One shared screen</span>
         <button id="fullscreen-button" class="screen-button" type="button" aria-pressed="false">Full screen</button>
         <button id="awake-button" class="screen-button" type="button" aria-pressed="false">Keep screen awake</button>
+        <button id="night-button" class="screen-button" type="button" aria-pressed="true">Dim at night: on</button>
       </div>
     </header>
 
@@ -43,9 +44,10 @@
         </section>
         <section class="weather-card" aria-labelledby="weather-title">
           <div class="weather-heading"><div><span class="card-label">OUTSIDE TODAY</span><h2 id="weather-title">Weather</h2></div>
-            <button id="set-weather" class="weather-edit" type="button">Set city</button></div>
+            <div class="weather-actions"><button id="unit-button" class="weather-edit" type="button" aria-label="Switch temperature unit">°C</button>
+            <button id="set-weather" class="weather-edit" type="button">Set city</button></div></div>
           <div class="weather-content"><span id="weather-icon" aria-hidden="true">☀</span><strong id="weather-temperature">--°</strong>
-            <div><p id="weather-description">Choose a city to see local weather</p><p id="weather-location"></p></div></div>
+            <div><p id="weather-description">Choose a city to see local weather</p><p id="weather-range"></p><p id="weather-location"></p></div></div>
           <a class="weather-credit" href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Weather by Open-Meteo</a>
         </section>
       </div>
@@ -61,7 +63,7 @@
 
     <section class="schedule-section" aria-labelledby="schedule-title">
       <div class="section-heading"><h2 id="schedule-title">Everyone’s day, at a glance</h2><span>Tap a plan when it’s done</span></div>
-      <div id="schedule" class="schedule" aria-live="polite"></div>
+      <div id="schedule" class="schedule"></div>
       <p id="empty-state" class="empty-state" hidden>No plans on the board yet. Add one below to get started.</p>
     </section>
 
@@ -112,8 +114,16 @@
     </dialog>
 
     <p id="save-error" class="save-error" role="alert" hidden></p>
-    <footer><span>A simple plan everyone can see.</span><button id="clear-done" class="text-button" type="button">Clear completed</button></footer>
+    <footer><span>A simple plan everyone can see.</span>
+      <span class="footer-actions">
+        <button id="export-plans" class="text-button" type="button">Export plans</button>
+        <button id="import-plans" class="text-button" type="button">Import plans</button>
+        <button id="clear-done" class="text-button" type="button">Clear completed</button>
+      </span>
+    </footer>
+    <input id="import-file" type="file" accept="application/json,.json" hidden>
     <p id="app-status" class="sr-only" role="status" aria-live="polite"></p>
   </main>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden><span id="toast-text"></span><button id="toast-undo" class="toast-undo" type="button">Undo</button></div>
 </body>
 </html>
