@@ -1,7 +1,8 @@
 // Merge logic for phone sync. Pure functions with no DOM or network access, so they
 // run in the browser and in Node tests.
 //
-// A document is { plans: { 'YYYY-MM-DD': [plan, ...] }, household: { name, updatedAt } | null }.
+// A document is { plans: { 'YYYY-MM-DD': [plan, ...] }, household: { name, updatedAt } | null,
+// members: { list: [{ id, name, color }], updatedAt } | null }.
 // Every plan carries an id and an updatedAt time. Removing a plan leaves a tombstone
 // ({ ..., deleted: true }) so the removal also reaches the other devices. For each
 // plan id the newest version wins, so edits made on different devices at different
@@ -20,6 +21,7 @@
       done: plan.done === true,
       updatedAt: Number(plan.updatedAt) || 0
     };
+    if (typeof plan.person === 'string' && plan.person) out.person = plan.person;
     if (plan.deleted === true) out.deleted = true;
     return out;
   }
@@ -66,10 +68,27 @@
     return a.name >= b.name ? a : b;
   }
 
+  function normalizeMembers(members) {
+    if (!members || !Array.isArray(members.list)) return null;
+    return {
+      list: members.list.map(m => ({ id: m.id, name: m.name, color: m.color })),
+      updatedAt: Number(members.updatedAt) || 0
+    };
+  }
+
+  // The whole family list is one value: the most recently edited copy wins.
+  function mergeMembers(a, b) {
+    if (!a) return b || null;
+    if (!b) return a;
+    if (stamp(a) !== stamp(b)) return stamp(a) > stamp(b) ? a : b;
+    return JSON.stringify(normalizeMembers(a)) >= JSON.stringify(normalizeMembers(b)) ? a : b;
+  }
+
   function mergeDocs(local, remote, now) {
     return {
       plans: mergeDays(local.plans, remote.plans, now),
-      household: mergeHousehold(local.household, remote.household)
+      household: mergeHousehold(local.household, remote.household),
+      members: mergeMembers(local.members, remote.members)
     };
   }
 
@@ -80,7 +99,7 @@
       days[key] = doc.plans[key].map(normalizePlan).sort(byId);
     }
     const household = doc.household ? { name: doc.household.name, updatedAt: Number(doc.household.updatedAt) || 0 } : null;
-    return JSON.stringify({ plans: days, household });
+    return JSON.stringify({ plans: days, household, members: normalizeMembers(doc.members) });
   }
 
   // The plain object that is stored remotely.
@@ -88,7 +107,7 @@
     return JSON.parse(canonical(doc));
   }
 
-  const api = { TOMBSTONE_MS, mergePlanLists, mergeDays, mergeHousehold, mergeDocs, canonical, toWire };
+  const api = { TOMBSTONE_MS, mergePlanLists, mergeDays, mergeHousehold, mergeMembers, mergeDocs, canonical, toWire };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.FridgeSync = api;
 }(typeof self !== 'undefined' ? self : this));

@@ -17,6 +17,7 @@ This repository is a web dashboard, not a Samsung-certified Family Hub app. Sams
 - **Undo** after removing a plan or clearing completed plans
 - Daily progress at a glance
 - **Phone sync** (optional): share one plan between the fridge and phones, joined with a QR code
+- **Family colours:** give each person a name and a colour (up to 8), choose who a plan is for, and filter the board by person; the list syncs to phones too
 - **Export and import** plans as a JSON file, as a backup or to move them to another screen
 
 **Dashboard**

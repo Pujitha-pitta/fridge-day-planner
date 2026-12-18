@@ -34,7 +34,10 @@
       <div class="welcome-card">
         <p class="eyebrow">YOUR HOME, AT A GLANCE</p>
         <h1>Welcome,<br><em id="household-name">Pitta’s Family</em></h1>
-        <button id="edit-household" class="weather-edit greeting-edit" type="button">Change greeting</button>
+        <div class="greeting-actions">
+          <button id="edit-household" class="weather-edit greeting-edit" type="button">Change greeting</button>
+          <button id="edit-family" class="weather-edit greeting-edit" type="button">Family colours</button>
+        </div>
       </div>
       <div class="overview-cards">
         <section class="clock-card" aria-label="Current date and time">
@@ -68,6 +71,7 @@
 
     <section class="schedule-section" aria-labelledby="schedule-title">
       <div class="section-heading"><h2 id="schedule-title">Everyone’s day, at a glance</h2><span>Tap a plan when it’s done</span></div>
+      <div id="person-filter" class="person-filter" role="group" aria-label="Show plans for" hidden></div>
       <div id="schedule" class="schedule"></div>
       <p id="empty-state" class="empty-state" hidden>No plans on the board yet. Add one below to get started.</p>
     </section>
@@ -81,6 +85,8 @@
       <select id="task-category" name="category" aria-label="Plan category">
         <option value="home">Home</option><option value="work">Work</option><option value="food">Food</option><option value="fun">Fun</option>
       </select>
+      <label class="sr-only" for="task-person">Who is it for</label>
+      <select id="task-person" name="person" aria-label="Who the plan is for" hidden></select>
       <button class="add-button" type="submit"><span aria-hidden="true">＋</span> Add plan</button>
     </form>
 
@@ -93,6 +99,7 @@
         <div class="edit-row">
           <div><label for="edit-time">Time</label><input id="edit-time" name="time" type="time" required></div>
           <div><label for="edit-category">Category</label><select id="edit-category" name="category"><option value="home">Home</option><option value="work">Work</option><option value="food">Food</option><option value="fun">Fun</option></select></div>
+          <div id="edit-person-field" hidden><label for="edit-person">For</label><select id="edit-person" name="person"></select></div>
         </div>
         <div class="edit-actions"><button id="cancel-edit" class="today-button" type="button">Cancel</button><button class="add-button" type="submit">Save changes</button></div>
       </form>
@@ -116,6 +123,16 @@
         <label for="household-input">Household name</label>
         <input id="household-input" name="household" maxlength="40" placeholder="Pitta’s Family" required>
         <div class="edit-actions"><button id="cancel-household" class="today-button" type="button">Cancel</button><button class="add-button" type="submit">Save</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="family-dialog" class="edit-dialog" aria-labelledby="family-dialog-title">
+      <form id="family-form" class="edit-form">
+        <h2 id="family-dialog-title">Family colours</h2>
+        <p class="privacy-note">Give each person a name and a colour, then choose who each plan is for. Clear a name or press × to remove someone; their plans stay on the board without a colour.</p>
+        <div id="family-rows" class="family-rows"></div>
+        <button id="add-member" class="today-button" type="button">Add a person</button>
+        <div class="edit-actions"><button id="cancel-family" class="today-button" type="button">Cancel</button><button class="add-button" type="submit">Save</button></div>
       </form>
     </dialog>
 

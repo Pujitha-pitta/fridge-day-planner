@@ -2,6 +2,9 @@ const STORAGE_KEY = 'dayboard-plans-v1';
 const WEATHER_KEY = 'fridge-day-planner-weather-v1';
 const HOUSEHOLD_KEY = 'fridge-day-planner-household-v1';
 const HOUSEHOLD_AT_KEY = 'fridge-day-planner-household-at-v1';
+const MEMBERS_KEY = 'fridge-day-planner-members-v1';
+const MEMBER_COLORS = { green: 'Green', blue: 'Blue', orange: 'Orange', pink: 'Pink', purple: 'Purple', teal: 'Teal', red: 'Red', gold: 'Gold' };
+const MAX_MEMBERS = 8;
 const NIGHT_KEY = 'fridge-day-planner-night-v1';
 const UNITS_KEY = 'fridge-day-planner-units-v1';
 const DEFAULT_HOUSEHOLD = 'Pitta\u2019s Family';
@@ -71,6 +74,8 @@ function cleanPlan(plan) {
     // When this plan last changed (ms). Phone sync keeps the newest version of each plan.
     updatedAt: Number.isFinite(plan.updatedAt) && plan.updatedAt > 0 ? Math.floor(plan.updatedAt) : 0
   };
+  // Who the plan is for: the id of a family member. Unknown ids simply show no colour.
+  if (typeof plan.person === 'string' && plan.person) clean.person = plan.person.slice(0, 40);
   // A removed plan stays as a tombstone so the removal reaches the other devices too.
   if (plan.deleted === true) clean.deleted = true;
   return clean;
@@ -138,8 +143,10 @@ function commitDay(key, nextVisible) {
     nextIds.add(plan.id);
     const previous = previousById.get(plan.id);
     const unchanged = previous && !previous.deleted && previous.time === plan.time && previous.title === plan.title
-      && previous.category === plan.category && previous.done === plan.done;
-    result.push(unchanged ? previous : { id: plan.id, time: plan.time, title: plan.title, category: plan.category, done: plan.done, updatedAt: now });
+      && previous.category === plan.category && previous.done === plan.done && (previous.person || '') === (plan.person || '');
+    const changed = { id: plan.id, time: plan.time, title: plan.title, category: plan.category, done: plan.done, updatedAt: now };
+    if (plan.person) changed.person = plan.person;
+    result.push(unchanged ? previous : changed);
   }
   for (const previous of stored) {
     if (nextIds.has(previous.id)) continue;
@@ -210,9 +217,11 @@ function formatTime(value) {
 function render() {
   dateLabel.dateTime = dayKey(selectedDay);
   dateLabel.textContent = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(selectedDay);
-  const plans = [...currentPlans()].sort((a, b) => a.time.localeCompare(b.time));
+  const plans = [...currentPlans()].filter(plan => !personFilter || plan.person === personFilter).sort((a, b) => a.time.localeCompare(b.time));
   schedule.replaceChildren();
   emptyState.hidden = plans.length > 0;
+  const filteredFor = memberById(personFilter);
+  emptyState.textContent = filteredFor ? `No plans for ${filteredFor.name} on this day.` : 'No plans on the board yet. Add one below to get started.';
 
   for (const plan of plans) {
     const row = document.createElement('article');
@@ -236,6 +245,14 @@ function render() {
     tag.className = 'plan-tag';
     tag.textContent = CATEGORY_LABELS[plan.category] || 'Home';
     main.append(dot, title, tag);
+    const person = memberById(plan.person);
+    if (person) {
+      row.classList.add('has-person', `person-${person.color}`);
+      const chip = document.createElement('span');
+      chip.className = 'person-chip';
+      chip.textContent = person.name;
+      main.append(chip);
+    }
 
     const actions = document.createElement('div');
     actions.className = 'plan-actions';
@@ -255,6 +272,7 @@ function render() {
       document.querySelector('#edit-title').value = plan.title;
       document.querySelector('#edit-time').value = plan.time;
       document.querySelector('#edit-category').value = plan.category;
+      document.querySelector('#edit-person').value = chosenPerson(plan.person);
       openDialog(document.querySelector('#edit-dialog'));
       document.querySelector('#edit-title').focus();
     });
@@ -317,7 +335,8 @@ form.addEventListener('submit', event => {
   const time = String(data.get('time'));
   if (!title || !TIME_PATTERN.test(time)) return;
   const category = String(data.get('category'));
-  changePlans(plans => [...plans, { id: makeId(), time, title, category, done: false }], { announce: `Added: ${title}` });
+  const person = chosenPerson(String(data.get('person') || ''));
+  changePlans(plans => [...plans, { id: makeId(), time, title, category, done: false, ...(person ? { person } : {}) }], { announce: `Added: ${title}` });
   form.reset();
   document.querySelector('#task-time').value = '09:00';
   document.querySelector('#task-title').focus();
@@ -340,7 +359,13 @@ document.querySelector('#edit-form').addEventListener('submit', event => {
   if (!title || !TIME_PATTERN.test(time)) return;
   const category = String(data.get('category'));
   closeDialog(document.querySelector('#edit-dialog'));
-  changePlans(plans => plans.map(plan => plan.id === id ? { ...plan, title, time, category } : plan), { announce: 'Plan updated' });
+  const person = chosenPerson(String(data.get('person') || ''));
+  changePlans(plans => plans.map(plan => {
+    if (plan.id !== id) return plan;
+    const next = { ...plan, title, time, category };
+    if (person) next.person = person; else delete next.person;
+    return next;
+  }), { announce: 'Plan updated' });
 });
 
 document.querySelector('#cancel-edit').addEventListener('click', () => {
@@ -416,13 +441,158 @@ function minutesNow() {
   return now.getHours() * 60 + now.getMinutes();
 }
 
+// Family members: each person gets a name and a colour, and a plan can be for one person.
+const familyDialog = document.querySelector('#family-dialog');
+const familyRows = document.querySelector('#family-rows');
+const addMemberButton = document.querySelector('#add-member');
+const personFilterBar = document.querySelector('#person-filter');
+let personFilter = '';
+
+// Whatever comes from storage, a file or the server is cleaned before it is used.
+function cleanMembers(raw) {
+  if (!raw || !Array.isArray(raw.list)) return null;
+  const seen = new Set();
+  const list = [];
+  for (const item of raw.list) {
+    if (!item || typeof item !== 'object') continue;
+    const id = typeof item.id === 'string' ? item.id.slice(0, 40) : '';
+    const name = typeof item.name === 'string' ? item.name.trim().slice(0, 20) : '';
+    if (!id || !name || seen.has(id)) continue;
+    seen.add(id);
+    list.push({ id, name, color: Object.prototype.hasOwnProperty.call(MEMBER_COLORS, item.color) ? item.color : 'green' });
+    if (list.length === MAX_MEMBERS) break;
+  }
+  return { list, updatedAt: Number.isFinite(raw.updatedAt) && raw.updatedAt > 0 ? Math.floor(raw.updatedAt) : 0 };
+}
+
+function loadMembers() {
+  try {
+    return cleanMembers(JSON.parse(localStorage.getItem(MEMBERS_KEY))) || { list: [], updatedAt: 0 };
+  } catch {
+    return { list: [], updatedAt: 0 };
+  }
+}
+let members = loadMembers();
+
+function memberById(id) {
+  return id ? members.list.find(member => member.id === id) || null : null;
+}
+
+function chosenPerson(id) {
+  return memberById(id) ? id : '';
+}
+
+// updatedAt is when the list last changed (0 = never edited on any device).
+function setMembers(list, updatedAt = Date.now()) {
+  members = cleanMembers({ list, updatedAt });
+  try {
+    localStorage.setItem(MEMBERS_KEY, JSON.stringify(members));
+  } catch {
+    announce('The family list could not be saved on this screen.');
+  }
+  if (personFilter && !memberById(personFilter)) personFilter = '';
+  refreshPersonControls();
+  render();
+}
+
+function refreshPersonControls() {
+  const some = members.list.length > 0;
+  for (const select of document.querySelectorAll('#task-person, #edit-person')) {
+    const current = select.value;
+    select.replaceChildren(new Option('Anyone', ''), ...members.list.map(member => new Option(member.name, member.id)));
+    select.value = memberById(current) ? current : '';
+  }
+  document.querySelector('#task-person').hidden = !some;
+  document.querySelector('#edit-person-field').hidden = !some;
+
+  personFilterBar.replaceChildren();
+  personFilterBar.hidden = !some;
+  if (!some) return;
+  const choice = (id, label, color) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `person-chip-button${color ? ` person-${color}` : ''}`;
+    button.setAttribute('aria-pressed', String(personFilter === id));
+    button.textContent = label;
+    button.addEventListener('click', () => {
+      personFilter = id;
+      refreshPersonControls();
+      render();
+    });
+    return button;
+  };
+  personFilterBar.append(choice('', 'Everyone', ''), ...members.list.map(member => choice(member.id, member.name, member.color)));
+}
+
+function familyRow(member) {
+  const row = document.createElement('div');
+  row.className = 'family-row';
+  row.dataset.id = member.id;
+  const swatch = document.createElement('span');
+  swatch.className = `swatch person-${member.color}`;
+  swatch.setAttribute('aria-hidden', 'true');
+  const name = document.createElement('input');
+  name.maxLength = 20;
+  name.placeholder = 'Name';
+  name.value = member.name;
+  name.setAttribute('aria-label', 'Name');
+  const color = document.createElement('select');
+  color.setAttribute('aria-label', 'Colour');
+  for (const [key, label] of Object.entries(MEMBER_COLORS)) color.append(new Option(label, key));
+  color.value = member.color;
+  color.addEventListener('change', () => { swatch.className = `swatch person-${color.value}`; });
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'delete-button';
+  remove.textContent = '×';
+  remove.setAttribute('aria-label', 'Remove this person');
+  remove.addEventListener('click', () => {
+    row.remove();
+    addMemberButton.disabled = familyRows.children.length >= MAX_MEMBERS;
+  });
+  row.append(swatch, name, color, remove);
+  return row;
+}
+
+document.querySelector('#edit-family').addEventListener('click', () => {
+  familyRows.replaceChildren(...members.list.map(familyRow));
+  addMemberButton.disabled = familyRows.children.length >= MAX_MEMBERS;
+  openDialog(familyDialog);
+  const first = familyRows.querySelector('input');
+  (first || addMemberButton).focus();
+});
+
+addMemberButton.addEventListener('click', () => {
+  const used = new Set([...familyRows.querySelectorAll('select')].map(select => select.value));
+  const color = Object.keys(MEMBER_COLORS).find(key => !used.has(key)) || 'green';
+  const row = familyRow({ id: makeId(), name: '', color });
+  familyRows.append(row);
+  addMemberButton.disabled = familyRows.children.length >= MAX_MEMBERS;
+  row.querySelector('input').focus();
+});
+
+document.querySelector('#cancel-family').addEventListener('click', () => closeDialog(familyDialog));
+document.querySelector('#family-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const list = [];
+  for (const row of familyRows.children) {
+    const name = row.querySelector('input').value.trim();
+    if (name) list.push({ id: row.dataset.id, name, color: row.querySelector('select').value });
+  }
+  closeDialog(familyDialog);
+  if (JSON.stringify(list) === JSON.stringify(members.list)) return;
+  setMembers(list);
+  scheduleSync();
+});
+refreshPersonControls();
+
 // Export and import plans as a JSON file (a backup, or a way to move plans between screens)
 document.querySelector('#export-plans').addEventListener('click', () => {
   const exportedPlans = {};
   for (const key of Object.keys(plansByDay)) {
-    exportedPlans[key] = visiblePlans(key).map(plan => ({ id: plan.id, time: plan.time, title: plan.title, category: plan.category, done: plan.done }));
+    exportedPlans[key] = visiblePlans(key).map(plan => ({ id: plan.id, time: plan.time, title: plan.title, category: plan.category, done: plan.done, ...(plan.person ? { person: plan.person } : {}) }));
   }
-  const payload = { app: 'fridge-day-planner', version: 1, exportedOn: lastToday, household: householdName.textContent, plans: exportedPlans };
+  const payload = { app: 'fridge-day-planner', version: 1, exportedOn: lastToday, household: householdName.textContent, members: members.list, plans: exportedPlans };
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
   link.download = `fridge-plans-${lastToday}.json`;
@@ -456,16 +626,20 @@ importFile.addEventListener('change', () => {
     const previousVisible = {};
     for (const key of Object.keys(imported)) previousVisible[key] = visiblePlans(key);
     const previousName = householdName.textContent;
+    const previousMembers = members.list;
     // Imported days replace the same days here; the replaced plans become tombstones
     // so phone sync removes them from the other devices as well.
     for (const key of Object.keys(imported)) commitDay(key, imported[key].filter(plan => !plan.deleted));
     if (typeof payload.household === 'string' && payload.household.trim()) setHousehold(payload.household);
+    const importedMembers = cleanMembers({ list: payload.members, updatedAt: Date.now() });
+    if (importedMembers && importedMembers.list.length) setMembers(importedMembers.list);
     savePlans();
     scheduleSync();
     render();
     showToast(`Imported ${days} ${days === 1 ? 'day' : 'days'} of plans`, () => {
       for (const key of Object.keys(previousVisible)) commitDay(key, previousVisible[key]);
       setHousehold(previousName);
+      if (JSON.stringify(previousMembers) !== JSON.stringify(members.list)) setMembers(previousMembers);
       savePlans();
       render();
     });
@@ -865,15 +1039,17 @@ function inviteLink(code) {
 function localDoc() {
   return {
     plans: plansByDay,
-    household: householdUpdatedAt > 0 ? { name: householdName.textContent, updatedAt: householdUpdatedAt } : null
+    household: householdUpdatedAt > 0 ? { name: householdName.textContent, updatedAt: householdUpdatedAt } : null,
+    members: members.updatedAt > 0 ? members : null
   };
 }
 
 // Whatever comes back from the server is treated as untrusted and cleaned first.
 function remoteDoc(data) {
-  const doc = { plans: {}, household: null };
+  const doc = { plans: {}, household: null, members: null };
   if (data && typeof data === 'object') {
     doc.plans = sanitizePlans(data.plans);
+    doc.members = cleanMembers(data.members);
     const household = data.household;
     if (household && typeof household.name === 'string' && household.name.trim() && Number.isFinite(household.updatedAt)) {
       doc.household = { name: household.name.trim().slice(0, 40), updatedAt: household.updatedAt };
@@ -893,13 +1069,17 @@ async function syncRpc(name, body) {
 
 function applyMerged(merged) {
   let changed = false;
-  if (FridgeSync.canonical({ plans: merged.plans, household: null }) !== FridgeSync.canonical({ plans: plansByDay, household: null })) {
+  if (FridgeSync.canonical({ plans: merged.plans }) !== FridgeSync.canonical({ plans: plansByDay })) {
     plansByDay = merged.plans;
     persistPlans();
     changed = true;
   }
   if (merged.household && merged.household.updatedAt > householdUpdatedAt) {
     setHousehold(merged.household.name, merged.household.updatedAt);
+    changed = true;
+  }
+  if (merged.members && merged.members.updatedAt > members.updatedAt) {
+    setMembers(merged.members.list, merged.members.updatedAt);
     changed = true;
   }
   if (changed) render();

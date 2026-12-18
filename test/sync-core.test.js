@@ -75,3 +75,29 @@ test('canonical form ignores plan order and extra fields', () => {
   const y = { plans: { '2030-01-01': [{ ...plan('a', 2), junk: 1 }, plan('b', 1)] }, household: null };
   assert.equal(sync.canonical(x), sync.canonical(y));
 });
+
+test('who a plan is for travels with the plan and follows the newest edit', () => {
+  const merged = sync.mergePlanLists([plan('a', 100, { person: 'ann' })], [plan('a', 200, { person: 'bo' })]);
+  assert.equal(merged[0].person, 'bo');
+  const cleared = sync.mergePlanLists([plan('a', 300)], [plan('a', 200, { person: 'bo' })]);
+  assert.equal(cleared[0].person, undefined);
+});
+
+test('the family list with the newest change wins, in either merge order', () => {
+  const older = { list: [{ id: 'm1', name: 'Ann', color: 'green' }], updatedAt: 100 };
+  const newer = { list: [{ id: 'm1', name: 'Ann', color: 'blue' }, { id: 'm2', name: 'Bo', color: 'pink' }], updatedAt: 200 };
+  assert.deepEqual(sync.mergeMembers(older, newer), newer);
+  assert.deepEqual(sync.mergeMembers(newer, older), newer);
+  assert.equal(sync.mergeMembers(null, null), null);
+  assert.deepEqual(sync.mergeMembers(older, null), older);
+});
+
+test('documents from before family members existed still merge and compare', () => {
+  const oldDoc = { plans: { '2030-01-01': [plan('a', 100)] }, household: null };
+  const merged = sync.mergeDocs(oldDoc, { plans: {}, household: null, members: null }, NOW);
+  assert.equal(merged.members, null);
+  assert.equal(sync.canonical(oldDoc), sync.canonical({ ...oldDoc, members: null }));
+  const withMembers = { ...oldDoc, members: { list: [{ id: 'm1', name: 'Ann', color: 'green' }], updatedAt: 5 } };
+  assert.notEqual(sync.canonical(oldDoc), sync.canonical(withMembers));
+  assert.deepEqual(sync.toWire(withMembers).members.list[0], { id: 'm1', name: 'Ann', color: 'green' });
+});
