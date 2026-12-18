@@ -1,6 +1,7 @@
 const STORAGE_KEY = 'dayboard-plans-v1';
 const WEATHER_KEY = 'fridge-day-planner-weather-v1';
 const HOUSEHOLD_KEY = 'fridge-day-planner-household-v1';
+const HOUSEHOLD_AT_KEY = 'fridge-day-planner-household-at-v1';
 const NIGHT_KEY = 'fridge-day-planner-night-v1';
 const UNITS_KEY = 'fridge-day-planner-units-v1';
 const DEFAULT_HOUSEHOLD = 'Pitta\u2019s Family';
@@ -61,13 +62,18 @@ function cleanPlan(plan) {
   if (!plan || typeof plan !== 'object') return null;
   const title = typeof plan.title === 'string' ? plan.title.trim().slice(0, 80) : '';
   if (!title || !TIME_PATTERN.test(plan.time)) return null;
-  return {
+  const clean = {
     id: typeof plan.id === 'string' && plan.id ? plan.id : makeId(),
     time: plan.time,
     title,
     category: Object.prototype.hasOwnProperty.call(CATEGORY_LABELS, plan.category) ? plan.category : 'home',
-    done: plan.done === true
+    done: plan.done === true,
+    // When this plan last changed (ms). Phone sync keeps the newest version of each plan.
+    updatedAt: Number.isFinite(plan.updatedAt) && plan.updatedAt > 0 ? Math.floor(plan.updatedAt) : 0
   };
+  // A removed plan stays as a tombstone so the removal reaches the other devices too.
+  if (plan.deleted === true) clean.deleted = true;
+  return clean;
 }
 
 function sanitizePlans(saved) {
@@ -88,7 +94,8 @@ function loadPlans() {
   }
 }
 
-function savePlans() {
+// Write to this screen's storage without telling the sync service.
+function persistPlans() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(plansByDay));
     saveError.hidden = true;
@@ -98,27 +105,60 @@ function savePlans() {
   }
 }
 
+// A change made on this screen: store it, then sync it to the other devices.
+function savePlans() {
+  persistPlans();
+  scheduleSync();
+}
+
 // Reading never writes: starter plans are only stored once someone changes the day.
 function plansFor(key) {
   if (Array.isArray(plansByDay[key])) return plansByDay[key];
   return key === lastToday ? starterPlans.map(plan => ({ ...plan })) : [];
 }
 
+// The plans people see: removed plans (tombstones) are hidden.
+function visiblePlans(key) {
+  return plansFor(key).filter(plan => !plan.deleted).map(plan => ({ ...plan }));
+}
+
 function currentPlans() {
-  return plansFor(dayKey(selectedDay));
+  return visiblePlans(dayKey(selectedDay));
+}
+
+// Make a day show exactly `nextVisible`. Plans that changed get a new updatedAt, and
+// plans that disappeared become tombstones, so phone sync can tell what happened.
+function commitDay(key, nextVisible) {
+  const stored = plansFor(key);
+  const previousById = new Map(stored.map(plan => [plan.id, plan]));
+  const now = Date.now();
+  const nextIds = new Set();
+  const result = [];
+  for (const plan of nextVisible) {
+    nextIds.add(plan.id);
+    const previous = previousById.get(plan.id);
+    const unchanged = previous && !previous.deleted && previous.time === plan.time && previous.title === plan.title
+      && previous.category === plan.category && previous.done === plan.done;
+    result.push(unchanged ? previous : { id: plan.id, time: plan.time, title: plan.title, category: plan.category, done: plan.done, updatedAt: now });
+  }
+  for (const previous of stored) {
+    if (nextIds.has(previous.id)) continue;
+    result.push(previous.deleted ? previous : { ...previous, deleted: true, updatedAt: now });
+  }
+  plansByDay[key] = result;
 }
 
 // options.announce: text for screen readers. options.undo: toast text; shows an Undo button.
 function changePlans(change, options = {}) {
   const key = dayKey(selectedDay);
-  const before = plansFor(key).map(plan => ({ ...plan }));
-  plansByDay[key] = change(plansFor(key).map(plan => ({ ...plan })));
+  const before = visiblePlans(key);
+  commitDay(key, change(visiblePlans(key)));
   savePlans();
   render();
   if (options.announce) announce(options.announce);
   if (options.undo) {
     showToast(options.undo, () => {
-      plansByDay[key] = before;
+      commitDay(key, before);
       savePlans();
       render();
     });
@@ -321,6 +361,7 @@ function loadHousehold() {
   }
 }
 householdName.textContent = loadHousehold();
+let householdUpdatedAt = Number(readSetting(HOUSEHOLD_AT_KEY)) || 0;
 
 document.querySelector('#edit-household').addEventListener('click', () => {
   householdInput.value = householdName.textContent;
@@ -331,15 +372,18 @@ document.querySelector('#cancel-household').addEventListener('click', () => clos
 document.querySelector('#household-form').addEventListener('submit', event => {
   event.preventDefault();
   setHousehold(householdInput.value);
+  scheduleSync();
   closeDialog(householdDialog);
 });
 
-function setHousehold(value) {
+// updatedAt is when the greeting was last changed (0 = never changed on any device).
+function setHousehold(value, updatedAt = Date.now()) {
   const name = String(value).trim().slice(0, 40) || DEFAULT_HOUSEHOLD;
   householdName.textContent = name;
+  householdUpdatedAt = updatedAt;
   try {
-    if (name === DEFAULT_HOUSEHOLD) localStorage.removeItem(HOUSEHOLD_KEY);
-    else localStorage.setItem(HOUSEHOLD_KEY, name);
+    localStorage.setItem(HOUSEHOLD_KEY, name);
+    localStorage.setItem(HOUSEHOLD_AT_KEY, String(updatedAt));
   } catch {
     announce('The greeting could not be saved on this screen.');
   }
@@ -374,7 +418,11 @@ function minutesNow() {
 
 // Export and import plans as a JSON file (a backup, or a way to move plans between screens)
 document.querySelector('#export-plans').addEventListener('click', () => {
-  const payload = { app: 'fridge-day-planner', version: 1, exportedOn: lastToday, household: householdName.textContent, plans: plansByDay };
+  const exportedPlans = {};
+  for (const key of Object.keys(plansByDay)) {
+    exportedPlans[key] = visiblePlans(key).map(plan => ({ id: plan.id, time: plan.time, title: plan.title, category: plan.category, done: plan.done }));
+  }
+  const payload = { app: 'fridge-day-planner', version: 1, exportedOn: lastToday, household: householdName.textContent, plans: exportedPlans };
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
   link.download = `fridge-plans-${lastToday}.json`;
@@ -405,14 +453,18 @@ importFile.addEventListener('change', () => {
     }
     const imported = sanitizePlans(payload.plans);
     const days = Object.keys(imported).length;
-    const previousPlans = plansByDay;
+    const previousVisible = {};
+    for (const key of Object.keys(imported)) previousVisible[key] = visiblePlans(key);
     const previousName = householdName.textContent;
-    plansByDay = { ...plansByDay, ...imported };
+    // Imported days replace the same days here; the replaced plans become tombstones
+    // so phone sync removes them from the other devices as well.
+    for (const key of Object.keys(imported)) commitDay(key, imported[key].filter(plan => !plan.deleted));
     if (typeof payload.household === 'string' && payload.household.trim()) setHousehold(payload.household);
     savePlans();
+    scheduleSync();
     render();
     showToast(`Imported ${days} ${days === 1 ? 'day' : 'days'} of plans`, () => {
-      plansByDay = previousPlans;
+      for (const key of Object.keys(previousVisible)) commitDay(key, previousVisible[key]);
       setHousehold(previousName);
       savePlans();
       render();
@@ -763,7 +815,249 @@ weatherForm.addEventListener('submit', async event => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// Phone sync (Supabase). Inert unless sync-config.js has a URL and a key.
+// Each device keeps its own copy; copies are merged plan by plan (see sync-core.js),
+// so the fridge and phones can all edit, even offline, without overwriting each other.
+// ---------------------------------------------------------------------------
+const SYNC_KEY = 'fridge-day-planner-sync-v1';
+const SYNC_POLL_MS = 15000;
+const CODE_ALPHABET = 'abcdefghijklmnopqrstuvwxyz234567';
+const CODE_PATTERN = /^[a-z2-7]{26}$/;
+const syncConfig = window.FRIDGE_SYNC || {};
+const syncAvailable = Boolean(syncConfig.url && syncConfig.anonKey && window.FridgeSync && window.crypto && typeof crypto.getRandomValues === 'function');
+const syncButton = document.querySelector('#sync-button');
+const syncDialog = document.querySelector('#sync-dialog');
+const syncMessage = document.querySelector('#sync-message');
+const syncJoinInput = document.querySelector('#sync-join-code');
+let syncCode = syncAvailable ? readSyncCode() : null;
+let syncState = 'off';
+let syncBusy = false;
+let syncQueued = false;
+let syncTimer = null;
+let lastSyncedAt = 0;
+
+function readSyncCode() {
+  const code = readSetting(SYNC_KEY);
+  return code && CODE_PATTERN.test(code) ? code : null;
+}
+
+// Accepts a code typed with spaces, dashes or capitals; returns '' when it is not valid.
+function normalizeCode(text) {
+  const code = String(text).toLowerCase().replace(/[\s-]/g, '');
+  return CODE_PATTERN.test(code) ? code : '';
+}
+
+function newCode() {
+  const bytes = new Uint8Array(26);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, byte => CODE_ALPHABET[byte & 31]).join('');
+}
+
+function formatCode(code) {
+  return code.match(/.{1,5}/g).join('-');
+}
+
+function inviteLink(code) {
+  return `${location.origin}${location.pathname}#join=${code}`;
+}
+
+function localDoc() {
+  return {
+    plans: plansByDay,
+    household: householdUpdatedAt > 0 ? { name: householdName.textContent, updatedAt: householdUpdatedAt } : null
+  };
+}
+
+// Whatever comes back from the server is treated as untrusted and cleaned first.
+function remoteDoc(data) {
+  const doc = { plans: {}, household: null };
+  if (data && typeof data === 'object') {
+    doc.plans = sanitizePlans(data.plans);
+    const household = data.household;
+    if (household && typeof household.name === 'string' && household.name.trim() && Number.isFinite(household.updatedAt)) {
+      doc.household = { name: household.name.trim().slice(0, 40), updatedAt: household.updatedAt };
+    }
+  }
+  return doc;
+}
+
+async function syncRpc(name, body) {
+  const headers = { apikey: syncConfig.anonKey, 'Content-Type': 'application/json' };
+  // Legacy anon keys are JWTs and go in Authorization too; newer publishable keys are not JWTs.
+  if (syncConfig.anonKey.startsWith('eyJ')) headers.Authorization = `Bearer ${syncConfig.anonKey}`;
+  const response = await fetch(`${syncConfig.url.replace(/\/+$/, '')}/rest/v1/rpc/${name}`, { method: 'POST', headers, body: JSON.stringify(body) });
+  if (!response.ok) throw new Error(`Sync request failed (${response.status})`);
+  return response.json();
+}
+
+function applyMerged(merged) {
+  let changed = false;
+  if (FridgeSync.canonical({ plans: merged.plans, household: null }) !== FridgeSync.canonical({ plans: plansByDay, household: null })) {
+    plansByDay = merged.plans;
+    persistPlans();
+    changed = true;
+  }
+  if (merged.household && merged.household.updatedAt > householdUpdatedAt) {
+    setHousehold(merged.household.name, merged.household.updatedAt);
+    changed = true;
+  }
+  if (changed) render();
+}
+
+async function syncNow() {
+  if (!syncAvailable || !syncCode) return;
+  if (syncBusy) {
+    syncQueued = true;
+    return;
+  }
+  syncBusy = true;
+  setSyncState('syncing');
+  let synced = false;
+  try {
+    for (let attempt = 0; attempt < 4 && !synced; attempt++) {
+      const rows = await syncRpc('get_household', { p_code: syncCode });
+      const row = Array.isArray(rows) && rows.length ? rows[0] : null;
+      const remote = remoteDoc(row && row.data);
+      const merged = FridgeSync.mergeDocs(localDoc(), remote, Date.now());
+      applyMerged(merged);
+      if (row && FridgeSync.canonical(merged) === FridgeSync.canonical(remote)) {
+        synced = true;
+        break;
+      }
+      const saved = await syncRpc('put_household', { p_code: syncCode, p_data: FridgeSync.toWire(merged), p_expected_version: row ? Number(row.version) : 0 });
+      // null means another device saved first: read again, merge, retry.
+      if (saved !== null && saved !== undefined) synced = true;
+    }
+    if (synced) lastSyncedAt = Date.now();
+    setSyncState(synced ? 'ok' : 'offline');
+  } catch {
+    setSyncState('offline');
+  } finally {
+    syncBusy = false;
+    if (syncQueued) {
+      syncQueued = false;
+      scheduleSync(300);
+    }
+  }
+}
+
+function scheduleSync(delay = 1500) {
+  if (!syncAvailable || !syncCode) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(syncNow, delay);
+}
+
+function syncStateText() {
+  if (syncState === 'syncing') return 'Syncing…';
+  if (syncState === 'offline') return 'Can’t reach the sync service. Changes stay on this screen and will sync when it is back.';
+  if (syncState === 'ok') return `Up to date${lastSyncedAt ? ` · last synced ${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(lastSyncedAt))}` : ''}`;
+  return 'Not syncing';
+}
+
+function setSyncState(state) {
+  syncState = state;
+  const labels = { off: 'Sync: off', syncing: 'Sync: syncing…', ok: 'Sync: on', offline: 'Sync: offline' };
+  syncButton.textContent = labels[state] || labels.off;
+  syncButton.setAttribute('aria-pressed', String(Boolean(syncCode)));
+  document.querySelector('#sync-state').textContent = syncStateText();
+}
+
+function renderSyncDialog() {
+  const joined = Boolean(syncCode);
+  document.querySelector('#sync-off').hidden = joined;
+  document.querySelector('#sync-on').hidden = !joined;
+  if (!joined) return;
+  document.querySelector('#sync-code').textContent = formatCode(syncCode);
+  const qr = document.querySelector('#sync-qr');
+  try {
+    qr.innerHTML = window.QR ? QR.toSvg(QR.encode(inviteLink(syncCode))) : '';
+  } catch {
+    qr.innerHTML = '';
+  }
+  qr.hidden = !qr.innerHTML;
+  document.querySelector('#sync-state').textContent = syncStateText();
+}
+
+function joinHousehold(code) {
+  if (syncCode && syncCode !== code) {
+    // Moving to a different household: leave the old household's plans behind.
+    plansByDay = {};
+    persistPlans();
+    setHousehold(DEFAULT_HOUSEHOLD, 0);
+  }
+  syncCode = code;
+  writeSetting(SYNC_KEY, code);
+  syncMessage.textContent = '';
+  renderSyncDialog();
+  render();
+  setSyncState('syncing');
+  syncNow();
+}
+
+function initSync() {
+  syncButton.hidden = !syncAvailable;
+  if (!syncAvailable) return;
+  setSyncState(syncCode ? 'syncing' : 'off');
+
+  syncButton.addEventListener('click', () => {
+    syncMessage.textContent = '';
+    renderSyncDialog();
+    openDialog(syncDialog);
+  });
+  document.querySelector('#close-sync').addEventListener('click', () => closeDialog(syncDialog));
+  document.querySelector('#sync-start').addEventListener('click', () => joinHousehold(newCode()));
+  document.querySelector('#sync-join').addEventListener('click', () => {
+    const code = normalizeCode(syncJoinInput.value);
+    if (!code) {
+      syncMessage.textContent = 'That code doesn’t look right. It has 26 letters and numbers.';
+      return;
+    }
+    syncJoinInput.value = '';
+    joinHousehold(code);
+  });
+  document.querySelector('#sync-copy').addEventListener('click', async () => {
+    const link = inviteLink(syncCode);
+    try {
+      await navigator.clipboard.writeText(link);
+      syncMessage.textContent = 'Invite link copied. Open it on a phone to join.';
+    } catch {
+      syncMessage.textContent = `Copy this link: ${link}`;
+    }
+  });
+  document.querySelector('#sync-stop').addEventListener('click', () => {
+    syncCode = null;
+    try { localStorage.removeItem(SYNC_KEY); } catch { /* storage unavailable */ }
+    clearTimeout(syncTimer);
+    setSyncState('off');
+    renderSyncDialog();
+    syncMessage.textContent = 'This screen no longer syncs. Its plans stay here.';
+  });
+
+  // Opened from an invite link or QR code: #join=<code>. The code stays in the URL fragment,
+  // which the browser never sends to any server.
+  const match = /^#join=([A-Za-z2-7-]+)$/.exec(location.hash);
+  if (match) {
+    const code = normalizeCode(match[1]);
+    history.replaceState(null, '', location.pathname + location.search);
+    if (code && code !== syncCode) {
+      syncJoinInput.value = formatCode(code);
+      renderSyncDialog();
+      syncMessage.textContent = syncCode
+        ? 'Tap Join to switch this screen to that household. Plans on this screen will be replaced.'
+        : 'Tap Join to link this screen with that household. Plans here and there are combined.';
+      openDialog(syncDialog);
+    }
+  }
+
+  if (syncCode) syncNow();
+  setInterval(() => { if (document.visibilityState === 'visible') syncNow(); }, SYNC_POLL_MS);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
+  window.addEventListener('online', () => syncNow());
+}
+
 render();
+initSync();
 if (weatherPlace) showWeatherPlace(weatherPlace);
 tickClock();
 updateWeather();

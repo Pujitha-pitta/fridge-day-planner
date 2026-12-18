@@ -106,3 +106,15 @@ body.night .board{filter:brightness(.5) saturate(.75)}
 .city-results[hidden]{display:none}
 .city-choice{width:100%;min-height:48px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:#fffefa;color:#33382f;font:600 14px 'DM Sans',sans-serif;text-align:left;cursor:pointer;touch-action:manipulation}
 .city-choice:hover,.city-choice:focus-visible{border-color:#80987a;background:#f1f6ec;outline:none}
+
+/* Phone sync */
+.sync-section{display:grid;gap:10px}
+.sync-section[hidden]{display:none}
+.sync-row{display:flex;gap:8px;flex-wrap:wrap}
+.sync-row input{flex:1 1 160px;min-width:0}
+.sync-row .today-button,.sync-row .add-button{min-height:48px}
+.sync-state{margin:0;font-size:13px;font-weight:600;color:#496c4e}
+.sync-qr{width:min(250px,68vw);margin:0 auto;padding:10px;border-radius:12px;background:#fff;border:1px solid var(--line)}
+.sync-qr[hidden]{display:none}
+.sync-qr svg{display:block;width:100%;height:auto}
+.sync-code{margin:0;text-align:center;font:600 15px 'DM Mono',monospace;letter-spacing:.06em;word-break:break-all;user-select:all}

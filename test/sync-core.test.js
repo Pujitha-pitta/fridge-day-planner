@@ -1,0 +1,67 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const sync = require('../sync-core.js');
+
+const plan = (id, updatedAt, extra = {}) => ({ id, time: '09:00', title: `plan ${id}`, category: 'home', done: false, updatedAt, ...extra });
+const NOW = 1_800_000_000_000;
+
+test('plans added on different devices are both kept', () => {
+  const merged = sync.mergeDocs(
+    { plans: { '2030-01-01': [plan('a', 100)] }, household: null },
+    { plans: { '2030-01-01': [plan('b', 200)] }, household: null },
+    NOW
+  );
+  assert.deepEqual(merged.plans['2030-01-01'].map(p => p.id), ['a', 'b']);
+});
+
+test('the newest edit of the same plan wins', () => {
+  const older = plan('a', 100, { title: 'old' });
+  const newer = plan('a', 200, { title: 'new' });
+  assert.equal(sync.mergePlanLists([older], [newer])[0].title, 'new');
+  assert.equal(sync.mergePlanLists([newer], [older])[0].title, 'new');
+});
+
+test('a removal newer than an edit wins, and an edit newer than a removal brings the plan back', () => {
+  const edited = plan('a', 100);
+  const removed = plan('a', 200, { deleted: true });
+  assert.equal(sync.mergePlanLists([edited], [removed])[0].deleted, true);
+  const restored = plan('a', 300);
+  assert.equal(sync.mergePlanLists([removed], [restored])[0].deleted, undefined);
+});
+
+test('merging is commutative and idempotent', () => {
+  const a = { plans: { '2030-01-01': [plan('a', 100), plan('c', 50, { deleted: true })] }, household: { name: 'A', updatedAt: 5 } };
+  const b = { plans: { '2030-01-01': [plan('a', 100, { title: 'other' }), plan('b', 10)], '2030-01-02': [] }, household: { name: 'B', updatedAt: 9 } };
+  const ab = sync.mergeDocs(a, b, NOW);
+  const ba = sync.mergeDocs(b, a, NOW);
+  assert.equal(sync.canonical(ab), sync.canonical(ba));
+  assert.equal(sync.canonical(sync.mergeDocs(ab, b, NOW)), sync.canonical(ab));
+  assert.equal(sync.canonical(sync.mergeDocs(ab, ab, NOW)), sync.canonical(ab));
+});
+
+test('an empty day is kept so cleared days are not refilled with sample plans', () => {
+  const merged = sync.mergeDocs({ plans: { '2030-01-01': [] }, household: null }, { plans: {}, household: null }, NOW);
+  assert.deepEqual(merged.plans['2030-01-01'], []);
+});
+
+test('old tombstones are dropped, recent ones kept', () => {
+  const merged = sync.mergeDays(
+    { '2030-01-01': [plan('old', NOW - sync.TOMBSTONE_MS - 1, { deleted: true }), plan('recent', NOW - 1000, { deleted: true })] },
+    {},
+    NOW
+  );
+  assert.deepEqual(merged['2030-01-01'].map(p => p.id), ['recent']);
+});
+
+test('the household name with the newest change wins', () => {
+  assert.equal(sync.mergeHousehold({ name: 'A', updatedAt: 1 }, { name: 'B', updatedAt: 2 }).name, 'B');
+  assert.equal(sync.mergeHousehold({ name: 'A', updatedAt: 3 }, { name: 'B', updatedAt: 2 }).name, 'A');
+  assert.equal(sync.mergeHousehold(null, { name: 'B', updatedAt: 2 }).name, 'B');
+  assert.equal(sync.mergeHousehold(null, null), null);
+});
+
+test('canonical form ignores plan order and extra fields', () => {
+  const x = { plans: { '2030-01-01': [plan('b', 1), plan('a', 2)] }, household: null };
+  const y = { plans: { '2030-01-01': [{ ...plan('a', 2), junk: 1 }, plan('b', 1)] }, household: null };
+  assert.equal(sync.canonical(x), sync.canonical(y));
+});

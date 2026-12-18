@@ -16,6 +16,7 @@ This repository is a web dashboard, not a Samsung-certified Family Hub app. Sams
 - See what is **now**, what is **next**, and what was **missed**
 - **Undo** after removing a plan or clearing completed plans
 - Daily progress at a glance
+- **Phone sync** (optional): share one plan between the fridge and phones, joined with a QR code
 - **Export and import** plans as a JSON file, as a backup or to move them to another screen
 
 **Dashboard**
@@ -29,11 +30,27 @@ This repository is a web dashboard, not a Samsung-certified Family Hub app. Sams
 - Full-screen and keep-screen-awake buttons
 - Installable PWA shell with offline loading; the service worker checks the network first, so updates are picked up without bumping a cache version
 
+## Phone sync (optional)
+
+With sync on, the fridge and your family's phones share one plan: anyone can add, tick off or remove plans, and everything updates within about 15 seconds. Changes made while offline are kept and merged when the connection returns. Two people editing at the same time do not overwrite each other, because plans are merged one by one and the newest change to each plan wins.
+
+Sync is off until you connect your own free [Supabase](https://supabase.com) project, so your family's data lives in your database and not on anyone else's.
+
+1. Create a Supabase project.
+2. Open **SQL Editor**, paste in [`supabase/setup.sql`](supabase/setup.sql) and run it.
+3. Open **Project Settings → API** and copy the **Project URL** and the public **anon** (or publishable) key into [`sync-config.js`](sync-config.js).
+4. Deploy the site. A **Sync** button now appears in the header.
+5. On the fridge, tap **Sync → Start syncing this screen**. It shows a QR code and a household code. On a phone, scan the QR code, or open the site and enter the code under **Join**.
+
+How it stays private: the database has no readable tables. The only way in is two functions that each need the household's secret 128-bit code, so there is nothing to browse or guess. The code is in the invite link's `#` fragment, which browsers never send to a server. Anyone who has the code can read and edit that household's plans, so share it only with your household. **Stop syncing here** disconnects a screen and keeps its local plans; the copy in the database stays until you delete the row.
+
 ## Privacy and limitations
 
-Plans, the greeting and settings are stored in the browser's local storage on this device only. They are not synced between devices, and clearing site data removes them, so use **Export plans** for a backup. The sample plans appear on first use for today and can be edited or removed.
+Without sync, plans, the greeting and settings are stored in the browser's local storage on this device only. Clearing site data removes them, so use **Export plans** for a backup. The sample plans appear on first use for today and can be edited or removed. With sync on, plans and the greeting are also stored in your Supabase database; settings such as the city, units and night dimming stay on each device.
 
 When you set a city, its name is sent to Open-Meteo to find the location, and the coordinates are sent again to fetch the forecast. The app does not request your precise location.
+
+Sync needs a browser on the fridge. A fridge with no web browser cannot open this page at all, but phones can still use it.
 
 ## Run locally
 
@@ -45,6 +62,14 @@ npx serve .
 
 The service worker (offline loading) only registers over HTTPS, so it is off when you serve the site over plain `http://localhost`.
 
+## Tests
+
+The sync merge logic and the QR code generator have automated tests. They need Node 20 or later and no installs:
+
+```sh
+node --test test/
+```
+
 ## Tech
 
-HTML, CSS, and vanilla JavaScript.
+HTML, CSS, and vanilla JavaScript. Phone sync talks to Supabase over plain `fetch`, with no libraries.

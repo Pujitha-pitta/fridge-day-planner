@@ -12,6 +12,9 @@
   <link rel="icon" href="fridge-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="stylesheet" href="styles.css">
+  <script src="sync-config.js" defer></script>
+  <script src="sync-core.js" defer></script>
+  <script src="qr.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -23,6 +26,7 @@
         <button id="fullscreen-button" class="screen-button" type="button" aria-pressed="false">Full screen</button>
         <button id="awake-button" class="screen-button" type="button" aria-pressed="false">Keep screen awake</button>
         <button id="night-button" class="screen-button" type="button" aria-pressed="true">Dim at night: on</button>
+        <button id="sync-button" class="screen-button" type="button" aria-pressed="false" hidden>Sync: off</button>
       </div>
     </header>
 
@@ -113,6 +117,27 @@
         <input id="household-input" name="household" maxlength="40" placeholder="Pitta’s Family" required>
         <div class="edit-actions"><button id="cancel-household" class="today-button" type="button">Cancel</button><button class="add-button" type="submit">Save</button></div>
       </form>
+    </dialog>
+
+    <dialog id="sync-dialog" class="edit-dialog" aria-labelledby="sync-dialog-title">
+      <div class="edit-form">
+        <h2 id="sync-dialog-title">Sync with phones</h2>
+        <p class="privacy-note">Keep one plan across the fridge and your family’s phones. A secret household code links them, with no accounts. Anyone who has the code can see and edit these plans, so share it only with your household.</p>
+        <div id="sync-off" class="sync-section">
+          <button id="sync-start" class="add-button" type="button">Start syncing this screen</button>
+          <label for="sync-join-code">Or join a household from another device</label>
+          <div class="sync-row"><input id="sync-join-code" placeholder="Household code" autocomplete="off" autocapitalize="none" spellcheck="false"><button id="sync-join" class="add-button" type="button">Join</button></div>
+        </div>
+        <div id="sync-on" class="sync-section" hidden>
+          <p id="sync-state" class="sync-state" role="status" aria-live="polite"></p>
+          <div id="sync-qr" class="sync-qr" role="img" aria-label="QR code that joins a phone to this household"></div>
+          <p class="privacy-note">Scan with a phone camera to open the planner already linked, or enter this code on another device:</p>
+          <p id="sync-code" class="sync-code"></p>
+          <div class="sync-row"><button id="sync-copy" class="today-button" type="button">Copy invite link</button><button id="sync-stop" class="today-button" type="button">Stop syncing here</button></div>
+        </div>
+        <p id="sync-message" class="weather-status" role="status" aria-live="polite"></p>
+        <div class="edit-actions"><button id="close-sync" class="today-button" type="button">Close</button></div>
+      </div>
     </dialog>
 
     <p id="save-error" class="save-error" role="alert" hidden></p>
