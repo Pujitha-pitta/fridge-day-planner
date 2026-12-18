@@ -27,7 +27,8 @@
     <section class="fridge-dashboard" id="today" aria-label="Household overview">
       <div class="welcome-card">
         <p class="eyebrow">YOUR HOME, AT A GLANCE</p>
-        <h1>Welcome,<br><em id="household-name">Pitta's Family</em></h1>
+        <h1>Welcome,<br><em id="household-name">Pitta’s Family</em></h1>
+        <button id="edit-household" class="weather-edit greeting-edit" type="button">Change greeting</button>
       </div>
       <div class="overview-cards">
         <section class="clock-card" aria-label="Current date and time">
@@ -101,6 +102,16 @@
       </form>
     </dialog>
 
+    <dialog id="household-dialog" class="edit-dialog" aria-labelledby="household-dialog-title">
+      <form id="household-form" class="edit-form">
+        <h2 id="household-dialog-title">Change the greeting</h2>
+        <label for="household-input">Household name</label>
+        <input id="household-input" name="household" maxlength="40" placeholder="Pitta’s Family" required>
+        <div class="edit-actions"><button id="cancel-household" class="today-button" type="button">Cancel</button><button class="add-button" type="submit">Save</button></div>
+      </form>
+    </dialog>
+
+    <p id="save-error" class="save-error" role="alert" hidden></p>
     <footer><span>A simple plan everyone can see.</span><button id="clear-done" class="text-button" type="button">Clear completed</button></footer>
     <p id="app-status" class="sr-only" role="status" aria-live="polite"></p>
   </main>
