@@ -21,7 +21,7 @@ This repository is a web dashboard, not a Samsung-certified Family Hub app. Sams
 **Dashboard**
 - Editable family greeting ("Change greeting")
 - Live clock and date in the weather city's time zone
-- Optional weather by city: current temperature, today's high and low, and a °C / °F switch
+- Optional weather by city (choose the right one when several places share a name): current temperature, today's high and low, and a °C / °F switch
 - **Dim at night** (10 pm to 6 am) for an always-on screen, which can be turned off
 
 **Built for the fridge**

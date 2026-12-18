@@ -100,3 +100,9 @@ body{padding:clamp(14px,2.5vw,34px);padding-bottom:max(24px,env(safe-area-inset-
 body.night{background:#12150f}
 body.night .board{filter:brightness(.5) saturate(.75)}
 @media(prefers-reduced-motion:no-preference){body,.board{transition:background .6s,filter .6s}}
+
+/* City picker for ambiguous names */
+.city-results{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:240px;overflow-y:auto}
+.city-results[hidden]{display:none}
+.city-choice{width:100%;min-height:48px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:#fffefa;color:#33382f;font:600 14px 'DM Sans',sans-serif;text-align:left;cursor:pointer;touch-action:manipulation}
+.city-choice:hover,.city-choice:focus-visible{border-color:#80987a;background:#f1f6ec;outline:none}

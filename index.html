@@ -10,6 +10,7 @@
   <title>Fridge Day Planner — family dashboard</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="fridge-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="stylesheet" href="styles.css">
   <script src="app.js" defer></script>
 </head>
@@ -100,6 +101,7 @@
         <input id="weather-city" name="city" maxlength="80" placeholder="e.g. Pune" autocomplete="address-level2" required>
         <p class="privacy-note">When you request a forecast, this city is sent to Open-Meteo to find its weather. The app does not request your precise location.</p>
         <p id="weather-status" class="weather-status" role="status" aria-live="polite"></p>
+        <ul id="weather-results" class="city-results" hidden></ul>
         <div class="edit-actions"><button id="cancel-weather" class="today-button" type="button">Cancel</button><button class="add-button" type="submit">Get forecast</button></div>
       </form>
     </dialog>

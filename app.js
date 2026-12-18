@@ -692,9 +692,26 @@ async function updateWeather() {
   }
 }
 
+const weatherResults = document.querySelector('#weather-results');
+
+async function chooseCity(result) {
+  const place = { name: result.name, admin1: result.admin1 || '', country: result.country || '', latitude: result.latitude, longitude: result.longitude, timezone: result.timezone || '', utcOffsetSeconds: 0 };
+  try { localStorage.setItem(WEATHER_KEY, JSON.stringify(place)); } catch { /* storage unavailable */ }
+  weatherResults.hidden = true;
+  weatherResults.replaceChildren();
+  showWeatherPlace(place);
+  closeDialog(weatherDialog);
+  await updateWeather();
+}
+
+// Refresh the forecast as soon as the connection returns after being offline.
+window.addEventListener('online', updateWeather);
+
 document.querySelector('#set-weather').addEventListener('click', () => {
   document.querySelector('#weather-city').value = weatherPlace?.name || '';
   weatherStatus.textContent = '';
+  weatherResults.hidden = true;
+  weatherResults.replaceChildren();
   openDialog(weatherDialog);
 });
 document.querySelector('#cancel-weather').addEventListener('click', () => closeDialog(weatherDialog));
@@ -709,20 +726,36 @@ weatherForm.addEventListener('submit', async event => {
   const button = weatherForm.querySelector('button[type="submit"]');
   button.disabled = true;
   try {
-    const params = new URLSearchParams({ name: city, count: '1', language: 'en', format: 'json' });
+    weatherResults.hidden = true;
+    weatherResults.replaceChildren();
+    const params = new URLSearchParams({ name: city, count: '5', language: 'en', format: 'json' });
     const response = await fetch(`https://geocoding-api.open-meteo.com/v1/search?${params}`);
     if (!response.ok) throw new Error('City search failed');
     const payload = await response.json();
-    const result = payload.results?.[0];
-    if (!result) {
+    const results = Array.isArray(payload.results) ? payload.results.filter(item => Number.isFinite(item.latitude) && Number.isFinite(item.longitude)) : [];
+    if (!results.length) {
       weatherStatus.textContent = 'We couldn’t find that city. Try a nearby larger town.';
       return;
     }
-    const place = { name: result.name, admin1: result.admin1 || '', country: result.country || '', latitude: result.latitude, longitude: result.longitude, timezone: result.timezone || '', utcOffsetSeconds: 0 };
-    try { localStorage.setItem(WEATHER_KEY, JSON.stringify(place)); } catch { /* storage unavailable */ }
-    showWeatherPlace(place);
-    closeDialog(weatherDialog);
-    await updateWeather();
+    if (results.length === 1) {
+      await chooseCity(results[0]);
+      return;
+    }
+    // Several places share this name: let the household pick the right one, since
+    // the choice sets the clock's time zone and the forecast.
+    weatherStatus.textContent = 'Which one do you mean?';
+    for (const result of results) {
+      const item = document.createElement('li');
+      const choice = document.createElement('button');
+      choice.type = 'button';
+      choice.className = 'city-choice';
+      choice.textContent = [result.name, result.admin1, result.country].filter(Boolean).join(', ');
+      choice.addEventListener('click', () => chooseCity(result));
+      item.append(choice);
+      weatherResults.append(item);
+    }
+    weatherResults.hidden = false;
+    weatherResults.querySelector('button').focus();
   } catch {
     weatherStatus.textContent = 'Could not reach the weather service. Please try again.';
   } finally {
