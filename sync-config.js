@@ -5,6 +5,6 @@
 // Project Settings -> API below. The anon key is meant to be public: the database only
 // answers requests that include a household's secret code (see supabase/setup.sql).
 window.FRIDGE_SYNC = {
-  url: '',
-  anonKey: ''
+  url: 'https://aibjljffqwgocemlsjyj.supabase.co',
+  anonKey: 'sb_publishable_v8f3_Q1c1QF1oL2G0UIAhg_-vAnAXIG'
 };

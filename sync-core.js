@@ -29,8 +29,13 @@
   }
 
   // True when plan `a` should replace plan `b`. Symmetric, so merge order never matters.
+  function stamp(plan) {
+    return Number(plan.updatedAt) || 0;
+  }
+
   function wins(a, b) {
-    if (a.updatedAt !== b.updatedAt) return a.updatedAt > b.updatedAt;
+    // Compare normalised times: a plan with no updatedAt counts as 0, never as "undefined".
+    if (stamp(a) !== stamp(b)) return stamp(a) > stamp(b);
     if (Boolean(a.deleted) !== Boolean(b.deleted)) return Boolean(a.deleted);
     return JSON.stringify(normalizePlan(a)) > JSON.stringify(normalizePlan(b));
   }
@@ -49,7 +54,7 @@
     const keys = new Set([...Object.keys(local || {}), ...Object.keys(remote || {})]);
     for (const key of [...keys].sort()) {
       result[key] = mergePlanLists((local && local[key]) || [], (remote && remote[key]) || [])
-        .filter(plan => !(plan.deleted && plan.updatedAt > 0 && now - plan.updatedAt > TOMBSTONE_MS));
+        .filter(plan => !(plan.deleted && stamp(plan) > 0 && now - stamp(plan) > TOMBSTONE_MS));
     }
     return result;
   }

@@ -60,6 +60,16 @@ test('the household name with the newest change wins', () => {
   assert.equal(sync.mergeHousehold(null, null), null);
 });
 
+test('a plan with no updatedAt counts as time 0, so a removal beats it in either merge order', () => {
+  const starter = { id: 's', time: '09:00', title: 'starter', category: 'home', done: false };
+  const removal = plan('s', 500, { deleted: true });
+  assert.equal(sync.mergePlanLists([starter], [removal])[0].deleted, true);
+  assert.equal(sync.mergePlanLists([removal], [starter])[0].deleted, true);
+  const edit = plan('s', 700, { title: 'edited' });
+  assert.equal(sync.mergePlanLists([starter], [edit])[0].title, 'edited');
+  assert.equal(sync.mergePlanLists([edit], [starter])[0].title, 'edited');
+});
+
 test('canonical form ignores plan order and extra fields', () => {
   const x = { plans: { '2030-01-01': [plan('b', 1), plan('a', 2)] }, household: null };
   const y = { plans: { '2030-01-01': [{ ...plan('a', 2), junk: 1 }, plan('b', 1)] }, household: null };

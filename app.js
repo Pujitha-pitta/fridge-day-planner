@@ -114,7 +114,7 @@ function savePlans() {
 // Reading never writes: starter plans are only stored once someone changes the day.
 function plansFor(key) {
   if (Array.isArray(plansByDay[key])) return plansByDay[key];
-  return key === lastToday ? starterPlans.map(plan => ({ ...plan })) : [];
+  return key === lastToday ? starterPlans.map(plan => ({ ...plan, updatedAt: 0 })) : [];
 }
 
 // The plans people see: removed plans (tombstones) are hidden.
