@@ -223,3 +223,10 @@ html.dark .person-teal { --person: #52b8ae; }
 html.dark .person-red { --person: #e87a7a; }
 html.dark .person-gold { --person: #d9b04a; }
 html.dark .person-chip, html.dark .person-chip-button[aria-pressed="true"] { color: #10150f; }
+
+/* Invite screen: shown when a QR code or invite link is opened */
+.sync-invite { padding: 14px; border: 2px solid #496c4e; border-radius: 12px; background: #f1f6ec; }
+.sync-invite-title { margin: 0; font-size: 17px; letter-spacing: -.02em; }
+.sync-invite-line { margin: 0; font: 600 14px 'DM Mono', monospace; }
+.sync-invite .add-button, .sync-invite .today-button { width: 100%; min-height: 48px; }
+html.dark .sync-invite { background: #243222; border-color: #5f8159; }

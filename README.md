@@ -44,7 +44,7 @@ Sync is off until you connect your own free [Supabase](https://supabase.com) pro
 2. Open **SQL Editor**, paste in [`supabase/setup.sql`](supabase/setup.sql) and run it.
 3. Open **Project Settings → API** and copy the **Project URL** and the public **anon** (or publishable) key into [`sync-config.js`](sync-config.js).
 4. Deploy the site. A **Sync** button now appears in the header.
-5. On the fridge, tap **Sync → Start syncing this screen**. It shows a QR code and a household code. On a phone, scan the QR code, or open the site and enter the code under **Join**.
+5. On the fridge, tap **Sync → Start syncing this screen**. It shows a QR code and a household code. On a phone, scan the QR code, or open the site and enter the code under **Join**. Scanning opens an invite screen that shows the household on the phone next to the one in the invite, and nothing changes until you tap **Join**. If the phone already started its own sync, joining switches it: its plans are replaced by the invite's plans, while its shopping list, family colours and repeating plans are kept and added.
 
 How it stays private: the database has no readable tables. The only way in is two functions that each need the household's secret 128-bit code, so there is nothing to browse or guess. The code is in the invite link's `#` fragment, which browsers never send to a server. Anyone who has the code can read and edit that household's plans, so share it only with your household. **Stop syncing here** disconnects a screen and keeps its local plans; the copy in the database stays until you delete the row.
 

@@ -1397,6 +1397,9 @@ const syncButton = document.querySelector('#sync-button');
 const syncDialog = document.querySelector('#sync-dialog');
 const syncMessage = document.querySelector('#sync-message');
 const syncJoinInput = document.querySelector('#sync-join-code');
+const syncInvite = document.querySelector('#sync-invite');
+// The household code from a scanned QR code or invite link, waiting for the person to confirm.
+let pendingInvite = null;
 let syncCode = syncAvailable ? readSyncCode() : null;
 let syncState = 'off';
 let syncBusy = false;
@@ -1551,10 +1554,32 @@ function setSyncState(state) {
   document.querySelector('#sync-state').textContent = syncStateText();
 }
 
+// Only the first few characters of a household code are ever shown next to a choice,
+// enough to tell two households apart without displaying the whole secret.
+function codeHint(code) {
+  return `${code.slice(0, 5)}…`;
+}
+
+function renderInvite() {
+  document.querySelector('#sync-invite-yours').textContent = syncCode
+    ? `This screen: household ${codeHint(syncCode)}`
+    : 'This screen: not syncing yet';
+  document.querySelector('#sync-invite-theirs').textContent = `Invite: household ${codeHint(pendingInvite)}`;
+  document.querySelector('#sync-invite-text').textContent = syncCode
+    ? 'This screen is in a different household, so nothing is shared yet. Joining switches it: the plans on this screen are replaced by the invite’s plans. Your shopping list, family colours and repeating plans stay and are added to it.'
+    : 'Joining links this screen with the invite’s household. The plans here and there are combined.';
+}
+
 function renderSyncDialog() {
   const joined = Boolean(syncCode);
-  document.querySelector('#sync-off').hidden = joined;
-  document.querySelector('#sync-on').hidden = !joined;
+  const inviting = Boolean(pendingInvite);
+  syncInvite.hidden = !inviting;
+  document.querySelector('#sync-off').hidden = joined || inviting;
+  document.querySelector('#sync-on').hidden = !joined || inviting;
+  if (inviting) {
+    renderInvite();
+    return;
+  }
   if (!joined) return;
   document.querySelector('#sync-code').textContent = formatCode(syncCode);
   const qr = document.querySelector('#sync-qr');
@@ -1594,6 +1619,25 @@ function initSync() {
     openDialog(syncDialog);
   });
   document.querySelector('#close-sync').addEventListener('click', () => closeDialog(syncDialog));
+  // Closing the window, even with Esc, cancels an invite that was not confirmed.
+  syncDialog.addEventListener('close', () => {
+    if (pendingInvite) {
+      pendingInvite = null;
+      renderSyncDialog();
+    }
+  });
+  document.querySelector('#sync-invite-join').addEventListener('click', () => {
+    const code = pendingInvite;
+    pendingInvite = null;
+    if (code) joinHousehold(code);
+  });
+  document.querySelector('#sync-invite-keep').addEventListener('click', () => {
+    pendingInvite = null;
+    renderSyncDialog();
+    syncMessage.textContent = syncCode
+      ? 'Kept. This screen stays in its own household.'
+      : 'Not joined. This screen is still not syncing.';
+  });
   document.querySelector('#sync-start').addEventListener('click', () => joinHousehold(newCode()));
   document.querySelector('#sync-join').addEventListener('click', () => {
     const code = normalizeCode(syncJoinInput.value);
@@ -1628,13 +1672,20 @@ function initSync() {
   if (match) {
     const code = normalizeCode(match[1]);
     history.replaceState(null, '', location.pathname + location.search);
-    if (code && code !== syncCode) {
-      syncJoinInput.value = formatCode(code);
+    syncMessage.textContent = '';
+    if (!code) {
+      syncMessage.textContent = 'That invite link doesn’t look right. Ask for a new one.';
       renderSyncDialog();
-      syncMessage.textContent = syncCode
-        ? 'Tap Join to switch this screen to that household. Plans on this screen will be replaced.'
-        : 'Tap Join to link this screen with that household. Plans here and there are combined.';
       openDialog(syncDialog);
+    } else if (code === syncCode) {
+      syncMessage.textContent = 'This screen is already in that household.';
+      renderSyncDialog();
+      openDialog(syncDialog);
+    } else {
+      pendingInvite = code;
+      renderSyncDialog();
+      openDialog(syncDialog);
+      document.querySelector('#sync-invite-join').focus();
     }
   }
 

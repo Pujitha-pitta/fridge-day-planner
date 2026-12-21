@@ -186,6 +186,14 @@
       <div class="edit-form">
         <h2 id="sync-dialog-title">Sync with phones</h2>
         <p class="privacy-note">Keep one plan across the fridge and your family’s phones. A secret household code links them, with no accounts. Anyone who has the code can see and edit these plans, so share it only with your household.</p>
+        <div id="sync-invite" class="sync-section sync-invite" role="alert" hidden>
+          <h3 class="sync-invite-title">You opened an invite to join a household</h3>
+          <p id="sync-invite-yours" class="sync-invite-line"></p>
+          <p id="sync-invite-theirs" class="sync-invite-line"></p>
+          <p id="sync-invite-text" class="privacy-note"></p>
+          <button id="sync-invite-join" class="add-button" type="button">Join the invite’s household</button>
+          <button id="sync-invite-keep" class="today-button" type="button">Keep this screen as it is</button>
+        </div>
         <div id="sync-off" class="sync-section">
           <button id="sync-start" class="add-button" type="button">Start syncing this screen</button>
           <label for="sync-join-code">Or join a household from another device</label>
