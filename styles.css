@@ -230,3 +230,11 @@ html.dark .person-chip, html.dark .person-chip-button[aria-pressed="true"] { col
 .sync-invite-line { margin: 0; font: 600 14px 'DM Mono', monospace; }
 .sync-invite .add-button, .sync-invite .today-button { width: 100%; min-height: 48px; }
 html.dark .sync-invite { background: #243222; border-color: #5f8159; }
+
+/* Add-plan form: controls wrap onto rows and share each row evenly, so no dropdown is cut off at any width */
+.add-form { display: flex; flex-wrap: wrap; }
+.add-form input[name=title], .add-form .add-button { flex: 1 1 100%; }
+.add-form input[type=time] { flex: 1 1 130px; }
+.add-form select { flex: 1 1 150px; }
+.add-form #task-person { flex: 1 1 200px; }
+.add-form input, .add-form select { min-width: 0; text-overflow: ellipsis; }
