@@ -159,3 +159,67 @@ body.night .board{filter:brightness(.5) saturate(.75)}
 .shopping-form input:focus { border-color: #80987a; box-shadow: 0 0 0 3px #78957522; }
 .shopping-section .text-button { margin-top: 10px; }
 .shopping-section .text-button[hidden] { display: none; }
+
+/* Dark theme: used when the phone is set to dark (Theme: auto), or when chosen in the header */
+:root { color-scheme: light; }
+html.dark {
+  color-scheme: dark;
+  color: #e8ebe2;
+  background: #151a14;
+  --green: #93bb8e;
+  --muted: #a1a899;
+  --line: #343d31;
+  --paper: #1f261d;
+}
+html.dark body { background: radial-gradient(ellipse at 90% 0%, #232c20 0, transparent 36%), #151a14; }
+html.dark body.night { background: #0d100c; }
+html.dark ::placeholder { color: #8a9285; opacity: 1; }
+html.dark .summary, html.dark .empty-state, html.dark .fridge-note { background: #232b21; }
+html.dark .fridge-note { border-color: #343d31; color: #a9b0a0; }
+html.dark .fridge-note-icon { background: #2d3a2a; color: #a9d1a3; }
+html.dark .progress-track { background: #344031; }
+html.dark .progress-label, html.dark .privacy, html.dark .privacy-note { color: #a1a899; }
+html.dark .plan-time { color: #a9b0a0; }
+html.dark .plan-tag { background: #2a3327; color: #a9b0a0; }
+html.dark .plan.done .plan-title, html.dark .shopping-item.done .shopping-text { color: #8a9285; }
+html.dark .check-button { border-color: #77846f; }
+html.dark .shopping-item.done .check-button { background: #4d6a49; border-color: #4d6a49; }
+html.dark .delete-button, html.dark .edit-button { color: #a9b0a0; }
+html.dark .delete-button:hover { background: #3a2724; color: #eba597; }
+html.dark .edit-button:hover { background: #2a3327; color: #a9d1a3; }
+html.dark .add-form, html.dark .shopping-form { background: #232b21; }
+html.dark .add-form input, html.dark .add-form select, html.dark .shopping-form input,
+html.dark .edit-form input, html.dark .edit-form select, html.dark .city-choice, html.dark .weather-edit {
+  background: #171d15; border-color: #3d4739; color: #e8ebe2;
+}
+html.dark .city-choice:hover, html.dark .city-choice:focus-visible { background: #243222; border-color: #6f9068; }
+html.dark .text-button, html.dark footer { color: #a9b0a0; }
+html.dark .text-button:hover { color: var(--green); }
+html.dark .icon-button, html.dark .today-button, html.dark .screen-button { color: #d7dccf; }
+html.dark .screen-button:hover, html.dark .screen-button[aria-pressed=true] { background: #2b3828; border-color: #6f9068; }
+html.dark .welcome-card { background: linear-gradient(135deg, #232c20, #1f261d); }
+html.dark .clock-card { background: #232d22; }
+html.dark .card-label { color: #9aa192; }
+html.dark #weather-description, html.dark #weather-location, html.dark #weather-range { color: #a9b0a0; }
+html.dark .weather-credit { color: #96a090; }
+html.dark .weather-status { color: #e0a982; }
+html.dark .save-error { background: #3a2c14; border-color: #b57a2e; color: #f3d9a8; }
+html.dark .edit-dialog { color: #e8ebe2; }
+html.dark .edit-form label { color: #a9b0a0; }
+html.dark .plan.now { background: #243222; border-color: #5f8159; box-shadow: inset 4px 0 0 #8fb88b; }
+html.dark .plan.now .plan-time { color: #b9dcb3; }
+html.dark .plan.now .plan-time::after, html.dark .plan.next .plan-time::after { color: #8fb88b; }
+html.dark .plan.next { border-color: #46563f; }
+html.dark .plan.overdue .plan-time { color: #e0a470; }
+html.dark .sync-state, html.dark .plan-repeat { color: #a9d1a3; }
+html.dark .repeat-row { border-bottom-color: rgba(255, 255, 255, 0.12); }
+html.dark .person-chip-button { --person: #93bb8e; }
+html.dark .person-green { --person: #6fb67e; }
+html.dark .person-blue { --person: #6aa6e6; }
+html.dark .person-orange { --person: #e8925a; }
+html.dark .person-pink { --person: #e87ab0; }
+html.dark .person-purple { --person: #b394e0; }
+html.dark .person-teal { --person: #52b8ae; }
+html.dark .person-red { --person: #e87a7a; }
+html.dark .person-gold { --person: #d9b04a; }
+html.dark .person-chip, html.dark .person-chip-button[aria-pressed="true"] { color: #10150f; }
