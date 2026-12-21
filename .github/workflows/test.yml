@@ -1,0 +1,26 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the scripts parse
+        run: |
+          node --check app.js
+          node --check sync-core.js
+          node --check qr.js
+          node --check service-worker.js
+      - name: Run the tests
+        run: node --test test/
