@@ -72,7 +72,7 @@ GitHub Actions runs the same checks on every push to `main` and on every pull re
 The sync merge logic and the QR code generator have automated tests. They need Node 20 or later and no installs:
 
 ```sh
-node --test test/
+node --test
 ```
 
 ## Tech
