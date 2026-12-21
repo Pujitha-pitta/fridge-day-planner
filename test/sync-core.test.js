@@ -128,3 +128,35 @@ test('merging documents merges their repeat rules, and old documents without any
   assert.notEqual(sync.canonical(a), sync.canonical(b));
   assert.equal(sync.toWire(a).recurring[0].repeat, 'daily');
 });
+
+const item = (id, updatedAt, extra = {}) => ({ id, text: `item ${id}`, done: false, updatedAt, ...extra });
+
+test('shopping items added on different devices are both kept', () => {
+  const merged = sync.mergeShopping([item('a', 100)], [item('b', 200)], NOW);
+  assert.deepEqual(merged.map(i => i.id), ['a', 'b']);
+});
+
+test('ticking an item off or removing it follows the newest change, in either order', () => {
+  const T = NOW - 10_000;
+  const bought = item('a', T + 200, { done: true });
+  const removed = item('a', T + 300, { deleted: true });
+  assert.equal(sync.mergeShopping([item('a', T + 100)], [bought], NOW)[0].done, true);
+  assert.equal(sync.mergeShopping([bought], [item('a', T + 100)], NOW)[0].done, true);
+  assert.equal(sync.mergeShopping([bought], [removed], NOW)[0].deleted, true);
+  assert.equal(sync.mergeShopping([removed], [bought], NOW)[0].deleted, true);
+});
+
+test('old removed shopping items are dropped, recent ones kept', () => {
+  const old = item('old', NOW - sync.TOMBSTONE_MS - 1000, { deleted: true });
+  const recent = item('recent', NOW - 1000, { deleted: true });
+  assert.deepEqual(sync.mergeShopping([old, recent], [], NOW).map(i => i.id), ['recent']);
+});
+
+test('documents without a shopping list still merge and compare', () => {
+  const a = { plans: {}, household: null, members: null, recurring: [], shopping: [item('a', 100)] };
+  const b = { plans: {}, household: null, members: null };
+  assert.equal(sync.mergeDocs(a, b, NOW).shopping.length, 1);
+  assert.equal(sync.canonical(b), sync.canonical({ ...b, shopping: [] }));
+  assert.notEqual(sync.canonical(a), sync.canonical(b));
+  assert.equal(sync.toWire(a).shopping[0].text, 'item a');
+});

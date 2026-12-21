@@ -6,6 +6,8 @@ const MEMBERS_KEY = 'fridge-day-planner-members-v1';
 const MEMBER_COLORS = { green: 'Green', blue: 'Blue', orange: 'Orange', pink: 'Pink', purple: 'Purple', teal: 'Teal', red: 'Red', gold: 'Gold' };
 const MAX_MEMBERS = 8;
 const RULES_KEY = 'fridge-day-planner-recurring-v1';
+const SHOPPING_KEY = 'fridge-day-planner-shopping-v1';
+const MAX_SHOPPING_ITEMS = 100;
 const REPEAT_LABELS = { daily: 'Every day', weekdays: 'Weekdays', weekly: 'Every week' };
 const NIGHT_KEY = 'fridge-day-planner-night-v1';
 const UNITS_KEY = 'fridge-day-planner-units-v1';
@@ -605,13 +607,14 @@ function setMembers(list, updatedAt = Date.now()) {
 
 function refreshPersonControls() {
   const some = members.list.length > 0;
-  for (const select of document.querySelectorAll('#task-person, #edit-person')) {
+  for (const select of document.querySelectorAll('#task-person, #edit-person, #rule-person')) {
     const current = select.value;
     select.replaceChildren(new Option('Anyone', ''), ...members.list.map(member => new Option(member.name, member.id)));
     select.value = memberById(current) ? current : '';
   }
   document.querySelector('#task-person').hidden = !some;
   document.querySelector('#edit-person-field').hidden = !some;
+  document.querySelector('#rule-person-field').hidden = !some;
 
   personFilterBar.replaceChildren();
   personFilterBar.hidden = !some;
@@ -694,6 +697,127 @@ document.querySelector('#family-form').addEventListener('submit', event => {
 });
 refreshPersonControls();
 
+// Shopping list: a shared list that syncs to phones like plans do.
+const shoppingList = document.querySelector('#shopping-list');
+const shoppingInput = document.querySelector('#shopping-input');
+const clearBoughtButton = document.querySelector('#clear-bought');
+
+function cleanItem(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const text = typeof raw.text === 'string' ? raw.text.trim().slice(0, 60) : '';
+  if (typeof raw.id !== 'string' || !raw.id || !text) return null;
+  const item = {
+    id: raw.id.slice(0, 40),
+    text,
+    done: raw.done === true,
+    updatedAt: Number.isFinite(raw.updatedAt) && raw.updatedAt > 0 ? Math.floor(raw.updatedAt) : 0
+  };
+  if (raw.deleted === true) item.deleted = true;
+  return item;
+}
+
+function cleanItems(list) {
+  return Array.isArray(list) ? list.map(cleanItem).filter(Boolean).slice(0, 400) : [];
+}
+
+function loadShopping() {
+  try {
+    return cleanItems(JSON.parse(localStorage.getItem(SHOPPING_KEY)));
+  } catch {
+    return [];
+  }
+}
+let shopping = loadShopping();
+
+function persistShopping() {
+  try {
+    localStorage.setItem(SHOPPING_KEY, JSON.stringify(shopping));
+  } catch {
+    announce('The shopping list could not be saved on this screen.');
+  }
+}
+
+function visibleItems() {
+  return shopping.filter(item => !item.deleted).sort((a, b) => Number(a.done) - Number(b.done) || a.updatedAt - b.updatedAt);
+}
+
+function renderShopping() {
+  const items = visibleItems();
+  shoppingList.replaceChildren(...items.map(item => {
+    const row = document.createElement('li');
+    row.className = `shopping-item${item.done ? ' done' : ''}`;
+    const check = document.createElement('button');
+    check.type = 'button';
+    check.className = 'check-button';
+    check.textContent = item.done ? '✓' : '';
+    check.setAttribute('aria-label', `${item.done ? 'Not bought yet' : 'Bought'}: ${item.text}`);
+    check.addEventListener('click', () => changeItem(item.id, { done: !item.done }));
+    const text = document.createElement('span');
+    text.className = 'shopping-text';
+    text.textContent = item.text;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'delete-button';
+    remove.textContent = '×';
+    remove.setAttribute('aria-label', `Remove: ${item.text}`);
+    remove.addEventListener('click', () => removeItems([item.id], 'Item removed'));
+    row.append(check, text, remove);
+    return row;
+  }));
+  const toBuy = items.filter(item => !item.done).length;
+  document.querySelector('#shopping-count').textContent = items.length ? `${toBuy} to buy` : 'Nothing needed yet';
+  clearBoughtButton.hidden = !items.some(item => item.done);
+}
+
+function saveShopping() {
+  persistShopping();
+  scheduleSync();
+  renderShopping();
+}
+
+function changeItem(id, changes) {
+  const now = Date.now();
+  shopping = shopping.map(item => item.id === id ? { ...item, ...changes, updatedAt: now } : item);
+  saveShopping();
+}
+
+function removeItems(ids, message) {
+  const gone = new Set(ids);
+  const now = Date.now();
+  shopping = shopping.map(item => gone.has(item.id) && !item.deleted ? { ...item, deleted: true, updatedAt: now } : item);
+  saveShopping();
+  announce(message);
+  showToast(message, () => {
+    const back = Date.now();
+    shopping = shopping.map(item => gone.has(item.id) && item.deleted ? { id: item.id, text: item.text, done: item.done, updatedAt: back } : item);
+    saveShopping();
+  });
+}
+
+document.querySelector('#shopping-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const text = shoppingInput.value.trim().slice(0, 60);
+  if (!text) {
+    shoppingInput.value = '';
+    return;
+  }
+  if (visibleItems().length >= MAX_SHOPPING_ITEMS) {
+    announce('The shopping list is full');
+    return;
+  }
+  shopping = [...shopping, { id: makeId(), text, done: false, updatedAt: Date.now() }];
+  shoppingInput.value = '';
+  saveShopping();
+  announce(`Added to the shopping list: ${text}`);
+  shoppingInput.focus();
+});
+
+clearBoughtButton.addEventListener('click', () => {
+  const bought = visibleItems().filter(item => item.done).map(item => item.id);
+  if (bought.length) removeItems(bought, 'Bought items cleared');
+});
+renderShopping();
+
 // Repeating plans: list the rules and let people stop them.
 const repeatsDialog = document.querySelector('#repeats-dialog');
 const repeatRows = document.querySelector('#repeat-rows');
@@ -731,13 +855,22 @@ function renderRepeats() {
       stopRule(rule.id);
       renderRepeats();
     });
-    row.append(title, detail, stop);
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'today-button';
+    edit.textContent = 'Edit';
+    edit.setAttribute('aria-label', `Edit repeating plan: ${rule.title}`);
+    edit.addEventListener('click', () => openRuleEdit(rule));
+    const buttons = document.createElement('div');
+    buttons.className = 'repeat-buttons';
+    buttons.append(edit, stop);
+    row.append(title, detail, buttons);
     repeatRows.append(row);
   }
 }
 
 // Stops the plan from today on. Earlier days keep it, so past days still look the same.
-function stopRule(id) {
+function stopRule(id, quiet = false) {
   const rule = rules.find(item => item.id === id);
   if (!rule) return;
   const now = Date.now();
@@ -755,8 +888,64 @@ function stopRule(id) {
   persistPlans();
   scheduleSync();
   render();
-  announce('Repeating plan stopped');
+  if (!quiet) announce('Repeating plan stopped');
 }
+
+function firstMatchOnOrAfter(fromKey, weekday) {
+  const date = keyToDate(fromKey);
+  while (date.getDay() !== weekday) date.setDate(date.getDate() + 1);
+  return dayKey(date);
+}
+
+// Change a repeating plan from today on. Earlier days keep the old version, so the old rule
+// ends and a new rule takes over (a weekly plan stays on its weekday unless it is made
+// daily or weekdays).
+function replaceRule(id, fields) {
+  const old = rules.find(item => item.id === id);
+  if (!old) return;
+  const from = old.start > lastToday ? old.start : lastToday;
+  const weekday = keyToDate(old.repeat === 'weekly' ? old.start : from).getDay();
+  const start = fields.repeat === 'weekly' ? firstMatchOnOrAfter(from, weekday) : from;
+  stopRule(id, true);
+  const rule = cleanRule({ id: makeId(), ...fields, start, updatedAt: Date.now() });
+  if (!rule) return;
+  rules = [...rules, rule];
+  persistRules();
+  scheduleSync();
+  render();
+  announce('Repeating plan updated');
+}
+
+const ruleDialog = document.querySelector('#rule-dialog');
+
+function openRuleEdit(rule) {
+  document.querySelector('#rule-id').value = rule.id;
+  document.querySelector('#rule-title').value = rule.title;
+  document.querySelector('#rule-time').value = rule.time;
+  document.querySelector('#rule-category').value = rule.category;
+  document.querySelector('#rule-repeat').value = rule.repeat;
+  document.querySelector('#rule-person').value = chosenPerson(rule.person);
+  closeDialog(repeatsDialog);
+  openDialog(ruleDialog);
+  document.querySelector('#rule-title').focus();
+}
+
+document.querySelector('#cancel-rule').addEventListener('click', () => closeDialog(ruleDialog));
+document.querySelector('#rule-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const title = document.querySelector('#rule-title').value.trim();
+  const time = document.querySelector('#rule-time').value;
+  if (!title || !TIME_PATTERN.test(time)) return;
+  const person = chosenPerson(document.querySelector('#rule-person').value);
+  closeDialog(ruleDialog);
+  replaceRule(document.querySelector('#rule-id').value, {
+    title,
+    time,
+    category: document.querySelector('#rule-category').value,
+    repeat: document.querySelector('#rule-repeat').value,
+    ...(person ? { person } : {})
+  });
+});
 
 document.querySelector('#manage-repeats').addEventListener('click', () => {
   renderRepeats();
@@ -770,7 +959,7 @@ document.querySelector('#export-plans').addEventListener('click', () => {
   for (const key of Object.keys(plansByDay)) {
     exportedPlans[key] = visiblePlans(key).map(plan => ({ id: plan.id, time: plan.time, title: plan.title, category: plan.category, done: plan.done, ...(plan.person ? { person: plan.person } : {}) }));
   }
-  const payload = { app: 'fridge-day-planner', version: 1, exportedOn: lastToday, household: householdName.textContent, members: members.list, recurring: rules.filter(rule => !rule.deleted).map(({ updatedAt, deleted, ...rule }) => rule), plans: exportedPlans };
+  const payload = { app: 'fridge-day-planner', version: 1, exportedOn: lastToday, household: householdName.textContent, members: members.list, recurring: rules.filter(rule => !rule.deleted).map(({ updatedAt, deleted, ...rule }) => rule), shopping: visibleItems().map(({ id, text, done }) => ({ id, text, done })), plans: exportedPlans };
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
   link.download = `fridge-plans-${lastToday}.json`;
@@ -806,6 +995,7 @@ importFile.addEventListener('change', () => {
     const previousName = householdName.textContent;
     const previousMembers = members.list;
     const previousRules = rules;
+    const previousShoppingIds = new Set(shopping.map(item => item.id));
     // Imported days replace the same days here; the replaced plans become tombstones
     // so phone sync removes them from the other devices as well.
     for (const key of Object.keys(imported)) commitDay(key, imported[key].filter(plan => !plan.deleted));
@@ -818,12 +1008,24 @@ importFile.addEventListener('change', () => {
       rules = [...rules, ...newRules];
       persistRules();
     }
+    const knownItems = new Set(shopping.map(item => item.id));
+    const newItems = cleanItems(payload.shopping).filter(item => !knownItems.has(item.id)).map(item => ({ ...item, updatedAt: Date.now() }));
+    if (newItems.length) {
+      shopping = [...shopping, ...newItems];
+      persistShopping();
+      renderShopping();
+    }
     savePlans();
     scheduleSync();
     render();
     showToast(`Imported ${days} ${days === 1 ? 'day' : 'days'} of plans`, () => {
       for (const key of Object.keys(previousVisible)) commitDay(key, previousVisible[key]);
       setHousehold(previousName);
+      if (shopping.some(item => !previousShoppingIds.has(item.id) && !item.deleted)) {
+        shopping = shopping.map(item => previousShoppingIds.has(item.id) ? item : { ...item, deleted: true, updatedAt: Date.now() });
+        persistShopping();
+        renderShopping();
+      }
       if (rules !== previousRules) {
         // Rules added by the import are removed again, with a tombstone so phones drop them too.
         const keep = new Set(previousRules.map(rule => rule.id));
@@ -1232,17 +1434,19 @@ function localDoc() {
     plans: plansByDay,
     household: householdUpdatedAt > 0 ? { name: householdName.textContent, updatedAt: householdUpdatedAt } : null,
     members: members.updatedAt > 0 ? members : null,
-    recurring: rules
+    recurring: rules,
+    shopping
   };
 }
 
 // Whatever comes back from the server is treated as untrusted and cleaned first.
 function remoteDoc(data) {
-  const doc = { plans: {}, household: null, members: null, recurring: [] };
+  const doc = { plans: {}, household: null, members: null, recurring: [], shopping: [] };
   if (data && typeof data === 'object') {
     doc.plans = sanitizePlans(data.plans);
     doc.members = cleanMembers(data.members);
     doc.recurring = cleanRules(data.recurring);
+    doc.shopping = cleanItems(data.shopping);
     const household = data.household;
     if (household && typeof household.name === 'string' && household.name.trim() && Number.isFinite(household.updatedAt)) {
       doc.household = { name: household.name.trim().slice(0, 40), updatedAt: household.updatedAt };
@@ -1274,6 +1478,12 @@ function applyMerged(merged) {
   if (FridgeSync.canonical({ plans: {}, recurring: merged.recurring }) !== FridgeSync.canonical({ plans: {}, recurring: rules })) {
     rules = cleanRules(merged.recurring);
     persistRules();
+    changed = true;
+  }
+  if (FridgeSync.canonical({ plans: {}, shopping: merged.shopping }) !== FridgeSync.canonical({ plans: {}, shopping })) {
+    shopping = cleanItems(merged.shopping);
+    persistShopping();
+    renderShopping();
     changed = true;
   }
   if (merged.members && merged.members.updatedAt > members.updatedAt) {

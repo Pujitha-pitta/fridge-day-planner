@@ -94,6 +94,17 @@
       <button class="add-button" type="submit"><span aria-hidden="true">＋</span> Add plan</button>
     </form>
 
+    <section class="shopping-section" aria-labelledby="shopping-title">
+      <div class="section-heading"><h2 id="shopping-title">Shopping list</h2><span id="shopping-count">Nothing needed yet</span></div>
+      <ul id="shopping-list" class="shopping-list"></ul>
+      <form id="shopping-form" class="shopping-form">
+        <label class="sr-only" for="shopping-input">Add something to buy</label>
+        <input id="shopping-input" maxlength="60" placeholder="Add something to buy…" autocomplete="off" required>
+        <button class="add-button" type="submit"><span aria-hidden="true">＋</span> Add</button>
+      </form>
+      <button id="clear-bought" class="text-button" type="button" hidden>Clear bought items</button>
+    </section>
+
     <dialog id="edit-dialog" class="edit-dialog" aria-labelledby="edit-heading">
       <form id="edit-form" class="edit-form">
         <input type="hidden" id="edit-id" name="id">
@@ -128,6 +139,25 @@
         <label for="household-input">Household name</label>
         <input id="household-input" name="household" maxlength="40" placeholder="Pitta’s Family" required>
         <div class="edit-actions"><button id="cancel-household" class="today-button" type="button">Cancel</button><button class="add-button" type="submit">Save</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="rule-dialog" class="edit-dialog" aria-labelledby="rule-dialog-title">
+      <form id="rule-form" class="edit-form">
+        <input type="hidden" id="rule-id">
+        <h2 id="rule-dialog-title">Edit repeating plan</h2>
+        <label for="rule-title">Plan</label>
+        <input id="rule-title" maxlength="80" required>
+        <div class="edit-row">
+          <div><label for="rule-time">Time</label><input id="rule-time" type="time" required></div>
+          <div><label for="rule-category">Category</label><select id="rule-category"><option value="home">Home</option><option value="work">Work</option><option value="food">Food</option><option value="fun">Fun</option></select></div>
+        </div>
+        <div class="edit-row">
+          <div><label for="rule-repeat">Repeats</label><select id="rule-repeat"><option value="daily">Every day</option><option value="weekdays">Weekdays</option><option value="weekly">Every week</option></select></div>
+          <div id="rule-person-field" hidden><label for="rule-person">For</label><select id="rule-person"></select></div>
+        </div>
+        <p class="privacy-note">Changes apply from today on. Earlier days keep the old plan.</p>
+        <div class="edit-actions"><button id="cancel-rule" class="today-button" type="button">Cancel</button><button class="add-button" type="submit">Save changes</button></div>
       </form>
     </dialog>
 

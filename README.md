@@ -17,7 +17,8 @@ This repository is a web dashboard, not a Samsung-certified Family Hub app. Sams
 - **Undo** after removing a plan or clearing completed plans
 - Daily progress at a glance
 - **Phone sync** (optional): share one plan between the fridge and phones, joined with a QR code
-- **Repeating plans:** choose “Every day”, “Weekdays” or “Every week” when adding a plan; it then appears on each matching day, can be ticked off or removed for a single day, and is stopped from the “Repeating plans” list. Repeats sync to phones too
+- **Repeating plans:** choose “Every day”, “Weekdays” or “Every week” when adding a plan; it then appears on each matching day, can be ticked off or removed for a single day, and can be edited or stopped from the “Repeating plans” list (changes apply from today on; earlier days keep the old version). Repeats sync to phones too
+- **Shopping list:** a shared list with tick-off, remove with undo and “Clear bought items”; it syncs to phones too
 - **Family colours:** give each person a name and a colour (up to 8), choose who a plan is for, and filter the board by person; the list syncs to phones too
 - **Export and import** plans as a JSON file, as a backup or to move them to another screen
 
@@ -65,6 +66,8 @@ npx serve .
 The service worker (offline loading) only registers over HTTPS, so it is off when you serve the site over plain `http://localhost`.
 
 ## Tests
+
+GitHub Actions runs the same checks on every push to `main` and on every pull request (see `.github/workflows/test.yml`).
 
 The sync merge logic and the QR code generator have automated tests. They need Node 20 or later and no installs:
 

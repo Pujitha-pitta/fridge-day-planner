@@ -45,6 +45,13 @@
     return out;
   }
 
+  // A shopping list item: { id, text, done, updatedAt, deleted? }. Merged like plans.
+  function normalizeItem(item) {
+    const out = { id: item.id, text: item.text, done: item.done === true, updatedAt: Number(item.updatedAt) || 0 };
+    if (item.deleted === true) out.deleted = true;
+    return out;
+  }
+
   function byId(a, b) {
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   }
@@ -76,6 +83,11 @@
 
   function mergeRules(a, b) {
     return mergeById(a || [], b || [], normalizeRule);
+  }
+
+  function mergeShopping(a, b, now) {
+    return mergeById(a || [], b || [], normalizeItem)
+      .filter(item => !(item.deleted && stamp(item) > 0 && now - stamp(item) > TOMBSTONE_MS));
   }
 
   function mergeDays(local, remote, now) {
@@ -116,7 +128,8 @@
       plans: mergeDays(local.plans, remote.plans, now),
       household: mergeHousehold(local.household, remote.household),
       members: mergeMembers(local.members, remote.members),
-      recurring: mergeRules(local.recurring, remote.recurring)
+      recurring: mergeRules(local.recurring, remote.recurring),
+      shopping: mergeShopping(local.shopping, remote.shopping, now)
     };
   }
 
@@ -128,7 +141,8 @@
     }
     const household = doc.household ? { name: doc.household.name, updatedAt: Number(doc.household.updatedAt) || 0 } : null;
     const recurring = (doc.recurring || []).map(normalizeRule).sort(byId);
-    return JSON.stringify({ plans: days, household, members: normalizeMembers(doc.members), recurring });
+    const shopping = (doc.shopping || []).map(normalizeItem).sort(byId);
+    return JSON.stringify({ plans: days, household, members: normalizeMembers(doc.members), recurring, shopping });
   }
 
   // The plain object that is stored remotely.
@@ -136,7 +150,7 @@
     return JSON.parse(canonical(doc));
   }
 
-  const api = { TOMBSTONE_MS, mergePlanLists, mergeDays, mergeHousehold, mergeMembers, mergeRules, mergeDocs, canonical, toWire };
+  const api = { TOMBSTONE_MS, mergePlanLists, mergeDays, mergeHousehold, mergeMembers, mergeRules, mergeShopping, mergeDocs, canonical, toWire };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.FridgeSync = api;
 }(typeof self !== 'undefined' ? self : this));
