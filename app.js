@@ -1327,7 +1327,7 @@ async function chooseCity(result) {
 window.addEventListener('online', updateWeather);
 
 document.querySelector('#set-weather').addEventListener('click', () => {
-  document.querySelector('#weather-city').value = weatherPlace?.name || '';
+  document.querySelector('#weather-city').value = (weatherPlace && weatherPlace.name) || '';
   weatherStatus.textContent = '';
   weatherResults.hidden = true;
   weatherResults.replaceChildren();
@@ -1701,3 +1701,6 @@ if (weatherPlace) showWeatherPlace(weatherPlace);
 tickClock();
 updateWeather();
 setInterval(updateWeather, 30 * 60 * 1000);
+
+// Tells compat.js that the app started.
+window.plannerReady = true;

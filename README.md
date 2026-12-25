@@ -8,6 +8,20 @@ Open the Family Hub's built-in browser (if your model provides one) and visit th
 
 This repository is a web dashboard, not a Samsung-certified Family Hub app. Samsung says only apps listed in the fridge's Apps menu can be installed; custom Family Hub apps use Samsung's Family Hub development tools and require device/platform-specific packaging and distribution. Whether this page opens in the built-in browser depends on the Family Hub model and software version. See [Samsung's Family Hub developer page](https://developer.samsung.com/family-hub) and [Samsung app availability guidance](https://www.samsung.com/us/support/answer/ANS10006847/).
 
+## Use it on any fridge
+
+The planner is a web page, so what matters is whether the screen has a web browser.
+
+| Your fridge | What to do |
+| --- | --- |
+| Screen with a web browser | Open the live site in it. |
+| Screen without a browser, or no screen | Mount a phone or tablet on the fridge door (a magnetic holder works) and open the site there. Install it to the home screen, and use **Keep screen awake**. |
+| Any fridge, from your phone | Open the site on your phone and turn on **Sync** to share it with the household. |
+
+A fridge without a browser cannot open a web page, and nothing in this project can change that.
+
+Older browsers: the page is written to work from about Chrome 69 onwards, with plainer spacing and sizing where newer styling is missing. On a browser that is too old to run it, a message says so. This has been checked by simulating the missing features, not on a real old fridge browser.
+
 ## Features
 
 **Schedule**

@@ -21,6 +21,7 @@ jobs:
           node --check sync-core.js
           node --check qr.js
           node --check theme.js
+          node --check compat.js
           node --check service-worker.js
       - name: Run the tests
         run: node --test
